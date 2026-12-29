@@ -100,7 +100,7 @@ class Store
             $this->set('usdAsCoin', !empty($s['usdAsCoin']));
             $this->set('theme', ($s['theme'] ?? '') === 'light' ? 'light' : 'dark'); $this->set('liveAt', 0);
             if (is_array($x = $b['extra'] ?? null)) {
-                foreach (self::EXTRA as $k) if (isset($x['settings'][$k]) && (is_array($x['settings'][$k]) || $k === 'headerCcy')) $this->set($k, $x['settings'][$k]); else $this->run('DELETE FROM settings WHERE name = ?', [$k]);
+                foreach (self::EXTRA as $k) if (isset($x['settings'][$k]) && ($k === 'headerCcy' ? is_string($x['settings'][$k]) && isset(Currency::ALL[$x['settings'][$k]]) : is_array($x['settings'][$k]))) $this->set($k, $x['settings'][$k]); else $this->run('DELETE FROM settings WHERE name = ?', [$k]);
                 $this->db->exec('DELETE FROM chart_prices');
                 foreach (['closes' => 'REPLACE INTO closes VALUES (?, ?, ?, 1)', 'chart' => 'REPLACE INTO chart_prices VALUES (?, ?, ?)'] as $k => $sql) {
                     $q = $this->db->prepare($sql);

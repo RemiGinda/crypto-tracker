@@ -14,6 +14,18 @@ function sig(float $n, int $figs, int $maxDp): string
 }
 function qty(?float $n): string { return $n === null ? '' : sig($n, 10, 8); }
 function price(?float $n): string { return $n === null ? '–' : ($n >= 1 ? gbp($n) : '£' . sig($n, 4, 12)); }
+/** Shows pound amounts in the chosen currency, all at one current rate. Records, prices and tax are always in pounds. */
+class Currency
+{
+    const ALL = ['gbp' => ['£', 'British pounds'], 'usd' => ['$', 'US dollars'], 'pln' => ['zł', 'Polish złoty']];
+    public $code, $rate;
+    public function __construct(string $code = 'gbp', float $rate = 1.0) { $this->code = $code; $this->rate = $rate; }
+    private function sign(string $pounds): string { return $this->code === 'gbp' ? $pounds : ($this->code === 'usd' ? str_replace('£', '$', $pounds) : str_replace('£', '', $pounds) . ($pounds === '–' ? '' : "\u{a0}zł")); }
+    private function to(?float $gbp): ?float { return $gbp === null ? null : $gbp * $this->rate; }
+    public function money(?float $gbp, int $dp = 2): string { return $this->sign(gbp($this->to($gbp), $dp)); }
+    public function signed(float $gbp): string { return $this->sign(signed($this->to($gbp))); }
+    public function price(?float $gbp): string { return $this->sign(price($this->to($gbp))); }
+}
 function pct(?float $n): string { return $n === null || !is_finite($n) ? '–' : ($n > 0 ? '+' : ($n < 0 ? '−' : '')) . number_format(abs($n), 1) . '%'; }
 function tone(?float $n): string { return $n > 0.004 ? 'good' : ($n < -0.004 ? 'bad' : ''); }
 function dmy(string $day): string { return gmdate('j M Y', strtotime($day . ' 12:00:00 UTC')); }

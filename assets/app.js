@@ -1,7 +1,8 @@
 (function () {
   'use strict';
   const $ = s => document.querySelector(s), body = document.body;
-  const money = n => (n < 0 ? '−' : '') + '£' + Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const sign = (s, c) => c === 'pln' ? s + '\u00a0zł' : (c === 'usd' ? '$' : '£') + s;
+  const money = (n, c) => (n < 0 ? '−' : '') + sign(Math.abs(n).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), c);
   const toastBox = $('#toast'); let timer;
   const hideSoon = () => { clearTimeout(timer); timer = setTimeout(() => toastBox.classList.remove('on'), 8000); };
   const toast = m => { toastBox.textContent = m; toastBox.classList.add('on'); hideSoon(); };
@@ -48,16 +49,37 @@
 
   // ---- live prices: fetched each time a page opens, then put in place without a reload
   const setCcy = c => { $('.ticker').dataset.ccy = c; document.querySelectorAll('.ccy button').forEach(b => b.setAttribute('aria-pressed', b.dataset.ccy === c)); };
-  // New prices keep the currency picked on this page, and the keyboard focus if it was on the switch.
-  const putTicker = html => {
+  // New prices keep the keyboard focus if it was on the switch, and the currency picked on this page if keep is given.
+  const putTicker = (html, keep) => {
     const c = $('.ticker').dataset.ccy, had = document.activeElement.closest('.ccy button');
-    $('.ticker').outerHTML = html; setCcy(c); if (had) $(`.ccy [data-ccy=${had.dataset.ccy}]`).focus();
+    $('.ticker').outerHTML = html; if (keep && $(`.ccy [data-ccy=${c}]:enabled`)) setCcy(c); if (had) $(`.ccy [data-ccy=${had.dataset.ccy}]`).focus();
   };
   document.addEventListener('click', e => {
     const b = e.target.closest('.ccy button'); if (!b) return;
-    setCcy(b.dataset.ccy);
-    fetch('index.php', { method: 'POST', credentials: 'same-origin', keepalive: true, body: new URLSearchParams({ do: 'ccy', ccy: b.dataset.ccy, csrf: body.dataset.csrf }) }).catch(() => {});
+    const c = b.dataset.ccy, was = $('.ticker').dataset.ccy; if (c === was) return;
+    setCcy(c);
+    // One at a time, so quick clicks are saved in the order they were made.
+    const mine = saving = saving.then(() => fetch('index.php', { method: 'POST', credentials: 'same-origin', keepalive: true, body: new URLSearchParams({ do: 'ccy', ccy: c, csrf: body.dataset.csrf }) })).then(r => r.status === 204, () => false);
+    mine.then(async ok => {
+      if (mine !== saving) return; // a later click takes over
+      if (ok && body.dataset.live !== 'page') return;
+      if (ok && await refresh()) return;
+      if (mine === saving) { setCcy($('#chart') ? $('#chart').dataset.ccy : was); toast('Couldn\'t switch the currency. Reload the page and try again.'); }
+    });
   });
+  // The overview is worked out on the server, so its header and amounts are always replaced together. Only the newest answer counts.
+  let saving = Promise.resolve(), asked = 0;
+  async function refresh() {
+    const n = ++asked;
+    try {
+      await saving;
+      const r = await fetch(location.href, { credentials: 'same-origin' }); if (!r.ok) return false;
+      const d = new DOMParser().parseFromString(await r.text(), 'text/html'), t = d.querySelector('.ticker'), m = d.querySelector('main');
+      if (n !== asked) return true;
+      if (!t || !m) return false;
+      putTicker(t.outerHTML); $('main').replaceWith(m); chart(); return true;
+    } catch { return false; }
+  }
   async function tick(tries) {
     let j;
     try {
@@ -68,14 +90,9 @@
     if (j.wait && tries) { setTimeout(() => tick(tries - 1), j.wait * 1000); return; }
     ticked = !!j.ticker;
     if (!j.ticker || busy) return; // the header keeps its last prices, with their time
-    if (body.dataset.live !== 'page') { putTicker(j.ticker); return; }
+    if (body.dataset.live !== 'page') { putTicker(j.ticker, true); return; }
     // The overview is built from the same prices, so replace both together.
-    try {
-      const r = await fetch(location.href, { credentials: 'same-origin' }); if (!r.ok) return;
-      const d = new DOMParser().parseFromString(await r.text(), 'text/html'), t = d.querySelector('.ticker'), m = d.querySelector('main');
-      if (!t || !m || busy) return;
-      putTicker(t.outerHTML); $('main').replaceWith(m); chart();
-    } catch { /* keep what's on screen */ }
+    await refresh();
   }
   (async () => {
     const fresh = sessionStorage.getItem('fresh'); sessionStorage.removeItem('fresh');
@@ -112,7 +129,7 @@
   let redraw = () => {}, rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => redraw(), 150); });
   function chart() {
     const el = $('#chart'); redraw = () => {}; if (!el) return;
-    const pts = JSON.parse(el.dataset.points).map(p => ({ d: p[0], v: p[1], c: p[2] })), n = pts.length, H = 260, T = 12, B = 26, X0 = 60, R = 8;
+    const pts = JSON.parse(el.dataset.points).map(p => ({ d: p[0], v: p[1], c: p[2] })), n = pts.length, H = 260, T = 12, B = 26, X0 = 60, R = 8, ccy = el.dataset.ccy;
     let W, x, y;
     const draw = () => {
       W = Math.max(290, el.clientWidth);
@@ -120,7 +137,7 @@
       x = i => X0 + (W - R - X0) * i / (n - 1); y = v => T + (H - T - B) * (1 - v / top);
       const path = k => pts.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p[k]).toFixed(1)).join('');
       let g = '';
-      for (let v = 0; v <= top * 1.0001; v += step) g += `<line x1="${X0}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${X0 - 8}" y="${y(v) + 4}" text-anchor="end">£${v >= 1000 ? +(v / 1000).toFixed(1) + 'k' : +v.toFixed(2)}</text>`;
+      for (let v = 0; v <= top * 1.0001; v += step) g += `<line x1="${X0}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${X0 - 8}" y="${y(v) + 4}" text-anchor="end">${sign(v >= 1e6 ? +(v / 1e6).toFixed(2) + 'M' : v >= 1000 ? +(v / 1000).toFixed(1) + 'k' : +v.toFixed(2), ccy)}</text>`;
       for (let k = 0; k < ticks; k++) { const i = Math.round((n - 1) * k / (ticks - 1)); g += `<text x="${x(i)}" y="${H - 5}" text-anchor="${k === 0 ? 'start' : k === ticks - 1 ? 'end' : 'middle'}">${new Date(pts[i].d).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</text>`; }
       el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Portfolio value over time against cost">${g}<path d="${path('v')}L${x(n - 1)} ${y(0)}L${x(0)} ${y(0)}Z" fill="var(--fill)"/><path d="${path('c')}" fill="none" stroke="var(--ink3)" stroke-width="2" stroke-dasharray="5 5"/><path d="${path('v')}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><line id="cross" y1="${T}" y2="${H - B}" stroke="var(--ink3)" visibility="hidden"/><circle id="dot" r="4.5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2" visibility="hidden"/></svg><div class="tip"></div>`;
     };
@@ -131,7 +148,7 @@
       hover(true);
       const b = el.getBoundingClientRect(), k = W / b.width, i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - b.left) * k - X0) / (W - R - X0) * (n - 1)))), p = pts[i], tip = el.querySelector('.tip'), px = x(i) / k;
       $('#cross').setAttribute('x1', x(i)); $('#cross').setAttribute('x2', x(i)); $('#dot').setAttribute('cx', x(i)); $('#dot').setAttribute('cy', y(p.v));
-      tip.innerHTML = `<b>${new Date(p.d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</b><br>Value ${money(p.v)}<br>Paid ${money(p.c)}`;
+      tip.innerHTML = `<b>${new Date(p.d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</b><br>Value ${money(p.v, ccy)}<br>Paid ${money(p.c, ccy)}`;
       tip.style.left = (px > b.width / 2 ? px - tip.offsetWidth - 12 : px + 12) + 'px'; tip.style.top = '10px';
     });
   }

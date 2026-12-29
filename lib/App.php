@@ -42,6 +42,21 @@ class App
     public function reportedYears(): array { return $this->demo ? [] : $this->store->reportedYears(); }
     public function band(): string { return $this->store->get('band', 'higher'); }
 
+    /** Latest exchange rates that can be used: currency => [rate, at]. The sample data has none. */
+    public function rates(): array { return $this->demo ? [] : array_filter((array)$this->store->get('fx', []), function ($r) { return ($r['rate'] ?? 0) > 0; }); }
+    /** The currency picked in the header, or pounds while it has no rate, so pounds are never shown as something else. */
+    public function currency(): Currency
+    {
+        $c = $this->demo ? 'gbp' : $this->store->get('headerCcy', 'gbp'); $r = $this->rates()[$c] ?? null;
+        return $r && isset(Currency::ALL[$c]) ? new Currency($c, (float)$r['rate']) : new Currency();
+    }
+    /** A coin's 24 hour change in that currency, which differs a little from the change in pounds. */
+    public function change(string $asset, string $ccy): ?float
+    {
+        $ch = $ccy === 'gbp' ? $this->live[$asset]['ch'] ?? null : $this->store->get('liveChFx', [])[$asset][$ccy] ?? null;
+        return $ch === null ? null : (float)$ch;
+    }
+
     public function handle(): void
     {
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -79,7 +94,7 @@ class App
         if ($do === 'sync') { $this->sync($str('kind'), $str('first') === '1'); return; }
         if ($do === 'demo' || $do === 'undemo') { $_SESSION['demo'] = $do === 'demo'; $this->go(); return; }
         if ($do === 'theme') { $this->store->set('theme', $this->store->get('theme', 'dark') === 'dark' ? 'light' : 'dark'); parse_str($str('back'), $q); $this->go($q); return; }
-        if ($do === 'ccy') { $this->store->set('headerCcy', $str('ccy') === 'usd' ? 'usd' : 'gbp'); http_response_code(204); return; }
+        if ($do === 'ccy') { if (isset(Currency::ALL[$str('ccy')])) $this->store->set('headerCcy', $str('ccy')); http_response_code(204); return; }
         if ($do === 'band') { $this->store->set('band', $str('band') === 'basic' ? 'basic' : 'higher'); $this->go(['page' => 'tax', 'year' => $str('year')]); return; }
         if ($do === 'usd') { $this->store->set('usdAsCoin', $str('usd') === 'coin'); $_SESSION['auto'] = true; $this->go(['page' => 'settings']); return; }
         if ($do === 'upload') { $_SESSION['demo'] = $this->demo = false; $this->upload(); return; }

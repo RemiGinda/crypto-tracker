@@ -15,6 +15,8 @@ class Prices
         'YLD2' => 'yield-app', 'POL3' => 'polygon-ecosystem-token'];
     /** Shown at the top of every page, whether or not you hold them. */
     const HEADER = ['BTC', 'ETH', 'CRO'];
+    /** Currencies amounts can be shown in besides pounds. Never used for records or tax. */
+    const FX = ['usd', 'pln'];
     const CG = 'https://api.coingecko.com/api/v3';
     const CB = 'https://api.exchange.coinbase.com';
     const LL = 'https://coins.llama.fi';
@@ -55,21 +57,24 @@ class Prices
         $assets = array_unique(array_merge($assets, self::HEADER)); $by = [];
         foreach ($assets as $a) if ($id = self::idFor($a, $this->ids)) $by[$id][] = $a;
         if ($by) {
-            $j = $this->getJSON(self::CG . '/simple/price?ids=' . rawurlencode(implode(',', array_keys($by))) . '&vs_currencies=gbp,usd&include_24hr_change=true');
+            $j = $this->getJSON(self::CG . '/simple/price?ids=' . rawurlencode(implode(',', array_keys($by))) . '&vs_currencies=gbp,' . implode(',', self::FX) . '&include_24hr_change=true');
             if (!is_array($j) || !$j) throw new PriceError('The price service sent back no prices. Try again later.');
             // A coin left out of the answer keeps its last price, so remember when that price was from.
-            // Dollar prices are only for the header, so they're kept away from the pound prices everything else uses.
-            $late = $this->store->get('liveLate', []); $usd = $this->store->get('liveUsd', []); $before = $this->store->get('liveAt', 0);
-            $this->store->atomic(function () use ($by, $j, &$late, $usd, $before) {
+            // Exchange rates and changes in other currencies are only for display, so they're kept away from the pound prices everything else uses.
+            $late = $this->store->get('liveLate', []); $fx = $this->store->get('fx', []); $chFx = $this->store->get('liveChFx', []); $before = $this->store->get('liveAt', 0);
+            $this->store->atomic(function () use ($by, $j, &$late, $fx, $chFx, $before) {
                 foreach ($by as $id => $list) foreach ($list as $a) {
                     if (!isset($j[$id]['gbp'])) { $late[$a] = $late[$a] ?? $before; continue; }
                     $this->store->run('REPLACE INTO live VALUES (?, ?, ?)', [$a, $j[$id]['gbp'], $j[$id]['gbp_24h_change'] ?? null]); unset($late[$a]);
+                    foreach (self::FX as $c) $chFx[$a][$c] = $j[$id][$c . '_24h_change'] ?? null;
                 }
-                foreach (self::HEADER as $a) {
-                    $q = $j[self::idFor($a, $this->ids)] ?? null;
-                    if (isset($q['gbp'])) $usd[$a] = isset($q['usd']) ? ['usd' => $q['usd'], 'ch' => $q['usd_24h_change'] ?? null] : null;
+                // The rate is one coin's price in each currency. The highest price is the least rounded. A currency left out keeps its last rate and date.
+                foreach (self::FX as $c) {
+                    $best = null;
+                    foreach ($j as $q) if (($q['gbp'] ?? 0) > ($best['gbp'] ?? 0) && ($q[$c] ?? 0) > 0) $best = $q;
+                    if ($best) $fx[$c] = ['rate' => $best[$c] / $best['gbp'], 'at' => time()];
                 }
-                $this->store->set('liveUsd', $usd); $this->store->set('liveLate', $late); $this->store->set('liveAt', time());
+                $this->store->set('fx', $fx); $this->store->set('liveChFx', $chFx); $this->store->set('liveLate', $late); $this->store->set('liveAt', time());
             });
             return;
         }

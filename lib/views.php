@@ -31,24 +31,38 @@ function page(string $page, string $body, ?App $app = null): string
         . "<main>$top$body$end</main>" . '<div id="toast" role="status"' . ($toast ? ' class="on"' : '') . ">$toast</div></body></html>";
 }
 
-/** BTC, ETH and CRO in the header, in pounds and dollars. Pounds are the same stored prices as Holdings. Says so when a price isn't current. */
+/** BTC, ETH and CRO in the header, in every currency, with the switch for the whole overview. Pounds are the same stored prices as Holdings. Says so when a price isn't current. */
 function view_ticker(App $app): string
 {
-    $h = ''; $late = $app->demo ? [] : $app->store->get('liveLate', []); $usd = $app->demo ? [] : $app->store->get('liveUsd', []); $uk = new DateTimeZone('Europe/London');
+    $h = ''; $late = $app->demo ? [] : $app->store->get('liveLate', []); $rates = $app->rates(); $uk = new DateTimeZone('Europe/London');
     foreach (Prices::HEADER as $a) {
-        $p = $app->live[$a] ?? null; $d = $p ? $usd[$a] ?? null : null;
+        $p = $app->live[$a] ?? null;
         if (!$p && $app->demo) continue;
         $at = (int)($late[$a] ?? $app->liveAt); $old = !$p || time() - $at > 120; $t = $at ? (new DateTime('@' . $at))->setTimezone($uk) : null;
         $when = $p && $t ? $t->format($t->format('Y-m-d') === App::today() ? '\a\t H:i' : 'j M') : '';
         $h .= '<div' . ($old ? ' class="old"' : '') . ' title="' . ($old ? ($p ? 'Not the latest price' : 'No price yet') : '24 hour change') . '">' . coin_icon($a) . '<span class="sym">' . e($a) . '</span>';
-        foreach (['gbp' => [price($p['gbp'] ?? null), $p['ch'] ?? null], 'usd' => [str_replace('£', '$', price($d['usd'] ?? null)), $d['ch'] ?? null]] as $c => [$v, $ch])
-            $h .= "<b class=\"$c\">$v</b>" . ($old ? "<span class=\"ch $c\">$when</span>" : "<span class=\"ch $c " . tone($ch) . '">' . pct($ch) . '</span>');
+        foreach (Currency::ALL as $c => $_) {
+            if ($c !== 'gbp' && !isset($rates[$c])) continue;
+            $ch = $app->change($a, $c);
+            $h .= "<b class=\"$c\">" . (new Currency($c, (float)($rates[$c]['rate'] ?? 1)))->price($p['gbp'] ?? null) . '</b>' . ($old ? "<span class=\"ch $c\">$when</span>" : "<span class=\"ch $c " . tone($ch) . '">' . pct($ch) . '</span>');
+        }
         $h .= '</div>';
     }
-    // The sample data has no dollar prices, so it has no switch either.
-    $ccy = !$app->demo && $app->store->get('headerCcy', 'gbp') === 'usd' ? 'usd' : 'gbp'; $sw = '';
-    if (!$app->demo) foreach (['usd' => ['$', 'US dollars'], 'gbp' => ['£', 'British pounds']] as $c => [$sign, $name]) $sw .= "<button type=\"button\" data-ccy=\"$c\" aria-pressed=\"" . ($c === $ccy ? 'true' : 'false') . "\" aria-label=\"$name\" title=\"Show these prices in $name\">$sign</button>";
-    return "<div class=\"ticker\" data-ccy=\"$ccy\" role=\"group\" aria-label=\"Live prices\">$h" . ($sw ? "<span class=\"ccy\" role=\"group\" aria-label=\"Currency\">$sw</span>" : '') . '</div>';
+    // The sample data has no exchange rates, so it has no switch either.
+    $ccy = $app->currency()->code; $sw = '';
+    if (!$app->demo) foreach (Currency::ALL as $c => [$sign, $name]) {
+        $can = $c === 'gbp' || isset($rates[$c]);
+        $sw .= "<button type=\"button\" data-ccy=\"$c\" aria-pressed=\"" . ($c === $ccy ? 'true' : 'false') . "\" aria-label=\"$name\" title=\"" . ($can ? "Show the overview and these prices in $name" : 'No exchange rate yet. Press Update prices') . '"' . ($can ? '' : ' disabled') . ">$sign</button>";
+    }
+    return "<div class=\"ticker\" data-ccy=\"$ccy\" role=\"group\" aria-label=\"Live prices\"><div class=\"coins\">$h</div>" . ($sw ? "<span class=\"ccy\" role=\"group\" aria-label=\"Currency\">$sw</span>" : '') . '</div>';
+}
+
+/** Which rate the overview is using, and what it doesn't touch. Nothing to say in pounds. */
+function view_rate(App $app, Currency $m): string
+{
+    if ($m->code === 'gbp') return '';
+    $at = (int)($app->rates()[$m->code]['at'] ?? 0); $one = $m->code === 'usd' ? '$' . number_format($m->rate, 4) : number_format($m->rate, 4) . "\u{a0}zł";
+    return '<p class="foot">Shown in ' . Currency::ALL[$m->code][1] . " at £1 = $one (CoinGecko, " . ago($at) . (time() - $at > 86400 ? ', <b>not the latest rate</b>' : '') . '). Your records and tax figures stay in pounds.</p>';
 }
 
 function view_attention(App $app): string
@@ -72,7 +86,7 @@ function view_attention(App $app): string
     return '<section class="card"><div class="card-head"><h2><span class="warnmark" aria-hidden="true">!</span>Needs a look before you trust the numbers</h2></div><ul class="todo">' . $h . '</ul></section>';
 }
 
-function view_chart(App $app): string
+function view_chart(App $app, Currency $m): string
 {
     $now = App::today(); $tls = $app->r['timeline'];
     if (!$tls) return '';
@@ -93,11 +107,12 @@ function view_chart(App $app): string
             if ($p === null) { $gaps[$a] = 1; continue; }
             $priced++; $v += $p * $s['qty']; $c += $s['cost'];
         }
-        $pts[] = [$d, round($v, 2), round($c, 2)];
+        $pts[] = [$d, round($v * $m->rate, 2), round($c * $m->rate, 2)];
     }
     $head = '<section class="card"><div class="card-head"><h2>Value over time</h2>';
     if (!$held || $priced / $held < 0.5) return $head . '<button class="btn" data-sync="chart">Load price history</button></div><p class="muted">Draws your portfolio\'s value against what you paid. It needs daily prices for each coin, so it takes a little while the first time.</p></section>';
-    return $head . '<div class="legend"><span>Value</span><span class="c">What you paid for it</span></div></div><div class="chart" id="chart" data-points="' . e(json_encode($pts)) . '"></div>'
+    return $head . '<div class="legend"><span>Value</span><span class="c">What you paid for it</span></div></div><div class="chart" id="chart" data-ccy="' . $m->code . '" data-points="' . e(json_encode($pts)) . '"></div>'
+        . ($m->code === 'gbp' ? '' : '<p class="small muted" style="margin-top:10px">Past values are in pounds on the day, all converted at the rate above, so the line shows your coins moving and not the exchange rate.</p>')
         . ($gaps ? '<p class="small muted" style="margin-top:10px">Left out where no price was found: ' . e(implode(', ', array_keys($gaps))) . '. <button class="link" data-sync="chart">Load missing prices</button></p>' : '') . '</section>';
 }
 
@@ -109,7 +124,7 @@ function coin_icon(string $asset): string
 }
 
 /** The five biggest coins as a share of the total, with everything else as Others. Expects rows sorted by value. */
-function view_top(array $rows, float $total): string
+function view_top(array $rows, float $total, Currency $m): string
 {
     $rows = array_values(array_filter($rows, function ($r) { return $r['value'] > 0; }));
     if (!$rows || $total <= 0) return '';
@@ -126,7 +141,7 @@ function view_top(array $rows, float $total): string
         $share = $r['value'] / $total * 100; $pc = $share < 0.1 ? '&lt;0.1%' : number_format($share, 1) . '%'; $c = $r['asset'] === null || $i > 4 ? 'cx' : 'c' . ($i + 1);
         $name = $r['asset'] === null ? 'Others' : e($r['asset']);
         $bar .= '<i class="' . $c . '" style="flex-grow:' . sprintf('%.4F', $share) . '" title="' . $name . ' ' . $pc . '"></i>';
-        $list .= '<tr><td><span class="who"><i class="dot ' . $c . '"></i>' . ($r['asset'] === null ? '<span class="muted" title="' . e($r['names']) . '">Others</span>' : coin_icon($r['asset']) . '<b>' . $name . '</b>') . '</span></td><td class="n ' . tone($r['ch']) . '">' . pct($r['ch']) . '</td><td class="n">' . gbp($r['value']) . '</td><td class="n"><b>' . $pc . '</b></td></tr>';
+        $list .= '<tr><td><span class="who"><i class="dot ' . $c . '"></i>' . ($r['asset'] === null ? '<span class="muted" title="' . e($r['names']) . '">Others</span>' : coin_icon($r['asset']) . '<b>' . $name . '</b>') . '</span></td><td class="n ' . tone($r['ch']) . '">' . pct($r['ch']) . '</td><td class="n">' . $m->money($r['value']) . '</td><td class="n"><b>' . $pc . '</b></td></tr>';
     }
     return '<section class="card top"><div class="card-head"><h2>Top holdings</h2></div><div class="split" aria-hidden="true">' . $bar . '</div>'
         . '<table><thead><tr><th>Coin</th><th class="n">24h</th><th class="n">Value</th><th class="n">Share</th></tr></thead><tbody>' . $list . '</tbody></table></section>';
@@ -135,27 +150,27 @@ function view_top(array $rows, float $total): string
 function view_overview(App $app): string
 {
     if (!$app->txs) return '<section class="card empty"><h2>Start with your transactions</h2><p>Import the CSV export from each exchange and wallet you use. Everything is stored on this computer.</p><div class="row"><a class="btn primary" href="' . e(url(['page' => 'import'])) . '">Import a CSV</a><a class="btn" href="' . e(url(['page' => 'edit'])) . '">Add one by hand</a>' . act('demo', 'Look around with sample data') . '</div><p class="small">Used the earlier single-file version? Download a backup there, then <a href="' . e(url(['page' => 'settings'])) . '">restore it here</a>.</p></section>';
-    $rows = []; $total = $cost = 0.0; $none = [];
+    $rows = []; $total = $cost = 0.0; $none = []; $m = $app->currency();
     foreach ($app->r['holdings'] as $h) {
-        $p = $app->live[$h['asset']] ?? null; $h['price'] = $p['gbp'] ?? null; $h['ch'] = $p['ch'] ?? null; $h['value'] = $p ? $p['gbp'] * $h['qty'] : null;
+        $p = $app->live[$h['asset']] ?? null; $h['price'] = $p['gbp'] ?? null; $h['ch'] = $p ? $app->change((string)$h['asset'], $m->code) : null; $h['value'] = $p ? $p['gbp'] * $h['qty'] : null;
         if ($p) { $total += $h['value']; $cost += $h['cost']; } else $none[] = $h['asset'];
         $rows[] = $h;
     }
     usort($rows, function ($a, $b) { return ($b['value'] ?? -1) <=> ($a['value'] ?? -1); });
     $y = Engine::taxYear(App::today()); $s = Engine::yearSummary($app->r, $y, $app->band()); $un = $total - $cost;
     $when = $app->liveAt ? 'Prices from ' . (new DateTime('@' . $app->liveAt))->setTimezone(new DateTimeZone('Europe/London'))->format('j M, H:i') : 'Prices not loaded yet';
-    $h = '<section class="kpis"><div><div class="l">Portfolio value</div><div class="v">' . ($rows && count($none) === count($rows) ? '–' : gbp($total)) . "</div><div class=\"s\">$when</div></div>"
-        . '<div><div class="l">Unrealised gain</div><div class="v ' . tone($un) . '">' . signed($un) . '</div><div class="s">' . ($cost ? pct($un / $cost * 100) . ' on ' . gbp($cost, 0) . ' cost' : '') . '</div></div>'
-        . '<div><div class="l">Realised in ' . Engine::taxYearLabel($y) . '</div><div class="v ' . tone($s['net']) . '">' . signed($s['net']) . '</div><div class="s">' . plural($s['count'], 'disposal', 'disposals') . '</div></div>'
+    $h = '<section class="kpis"><div><div class="l">Portfolio value</div><div class="v">' . ($rows && count($none) === count($rows) ? '–' : $m->money($total)) . "</div><div class=\"s\">$when</div></div>"
+        . '<div><div class="l">Unrealised gain</div><div class="v ' . tone($un) . '">' . $m->signed($un) . '</div><div class="s">' . ($cost ? pct($un / $cost * 100) . ' on ' . $m->money($cost, 0) . ' cost' : '') . '</div></div>'
+        . '<div><div class="l">Realised in ' . Engine::taxYearLabel($y) . '</div><div class="v ' . tone($s['net']) . '">' . signed($s['net']) . '</div><div class="s">' . plural($s['count'], 'disposal', 'disposals') . ($m->code === 'gbp' ? '' : ', in pounds for tax') . '</div></div>'
         . '<div><div class="l">Tax-free allowance left</div><div class="v">' . gbp($s['allowanceLeft'], 0) . '</div><div class="s">of ' . gbp($s['aea'], 0) . ', resets 6 April</div></div></section>'
-        . view_attention($app) . view_chart($app) . view_top($rows, $total) . '<section class="card"><div class="card-head"><h2>Holdings</h2>' . ($none && $app->liveAt ? '<a href="' . e(url(['page' => 'settings'])) . '">No price for ' . e(implode(', ', $none)) . '. Choose the right coin</a>' : '') . '</div>';
+        . view_rate($app, $m) . view_attention($app) . view_chart($app, $m) . view_top($rows, $total, $m) . '<section class="card"><div class="card-head"><h2>Holdings</h2>' . ($none && $app->liveAt ? '<a href="' . e(url(['page' => 'settings'])) . '">No price for ' . e(implode(', ', $none)) . '. Choose the right coin</a>' : '') . '</div>';
     if (!$rows) $h .= '<p class="muted">You don\'t hold any coins right now.</p>';
     else {
         $h .= '<div class="tw"><table><thead><tr><th>Coin</th><th class="n">Amount</th><th class="n">Price</th><th class="n">24h</th><th class="n">Average cost</th><th class="n">Value</th><th class="n">Gain</th><th class="n">Share</th></tr></thead><tbody>';
         foreach ($rows as $r) {
             $gain = $r['value'] === null ? null : $r['value'] - $r['cost']; $share = $r['value'] !== null && $total ? $r['value'] / $total * 100 : null;
-            $h .= '<tr><td><b>' . e($r['asset']) . '</b></td><td class="n">' . qty($r['qty']) . '</td><td class="n">' . price($r['price']) . '</td><td class="n ' . tone($r['ch']) . '">' . pct($r['ch']) . '</td><td class="n">' . price($r['cost'] / $r['qty']) . '</td><td class="n">' . gbp($r['value']) . '</td><td class="n ' . tone($gain) . '">'
-                . ($gain === null ? '–' : signed($gain) . '<div class="small">' . ($r['cost'] ? pct($gain / $r['cost'] * 100) : '') . '</div>') . '</td><td class="n">' . ($share === null ? '–' : '<div class="share"><span class="track"><i style="width:' . sprintf('%.1F', max(2, $share)) . '%"></i></span><span>' . number_format($share, 1) . '%</span></div>') . '</td></tr>';
+            $h .= '<tr><td><b>' . e($r['asset']) . '</b></td><td class="n">' . qty($r['qty']) . '</td><td class="n">' . $m->price($r['price']) . '</td><td class="n ' . tone($r['ch']) . '">' . pct($r['ch']) . '</td><td class="n">' . $m->price($r['cost'] / $r['qty']) . '</td><td class="n">' . $m->money($r['value']) . '</td><td class="n ' . tone($gain) . '">'
+                . ($gain === null ? '–' : $m->signed($gain) . '<div class="small">' . ($r['cost'] ? pct($gain / $r['cost'] * 100) : '') . '</div>') . '</td><td class="n">' . ($share === null ? '–' : '<div class="share"><span class="track"><i style="width:' . sprintf('%.1F', max(2, $share)) . '%"></i></span><span>' . number_format($share, 1) . '%</span></div>') . '</td></tr>';
         }
         $h .= '</tbody></table></div>';
     }
