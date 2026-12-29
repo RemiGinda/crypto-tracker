@@ -1,0 +1,11 @@
+[Unit]
+Description=Staking income sync for Crypto Tracker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+UMask=0027
+ExecStart=/usr/bin/php /opt/crypto-tracker/sync-wallet.php /srv/crypto-tracker

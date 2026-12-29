@@ -1,0 +1,25 @@
+# This repository holds code only. Records, keys and settings stay out.
+/config.local.php
+/data/*
+!/data/.htaccess
+!/data/.gitignore
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.db
+*.key
+*.pem
+.env*
+*.csv
+*.json
+*.xlsx
+*.pdf
+*.log
+*.lock
+*.bak
+*.tgz
+*.zip
+backup*/
+backup-2*
+before-*
+replaced-*

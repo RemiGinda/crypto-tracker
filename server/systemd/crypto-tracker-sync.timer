@@ -1,0 +1,10 @@
+[Unit]
+Description=Staking income sync for Crypto Tracker
+
+[Timer]
+OnCalendar=*-*-* 00/6:17:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

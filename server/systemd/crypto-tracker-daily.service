@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily catch-up backup of Crypto Tracker
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+UMask=0027
+ExecStart=/usr/bin/php /opt/crypto-tracker/backup-now.php /srv/crypto-tracker
