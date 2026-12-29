@@ -37,11 +37,12 @@ class Staking
         foreach (array_merge([1], array_map('intval', (array)$store->get('stakingWallets', []))) as $n) $out[$n] = new self($store, $url, $n);
         return $out;
     }
-    /** Numbers are never used twice, so payments from a removed wallet can't end up under a new one. */
+    /** Numbers are never used twice, so payments from a removed wallet can't end up under a new one. A number whose usual name is in use is skipped. */
     public static function create(Store $store, string $url = self::API): self
     {
         return $store->atomic(function () use ($store, $url) {
-            $n = (int)$store->get('stakingLast', 1) + 1; $store->set('stakingLast', $n);
+            $n = (int)$store->get('stakingLast', 1) + 1; while (self::nameProblem($store, self::usual($n)) !== '') $n++;
+            $store->set('stakingLast', $n);
             $store->set('stakingWallets', array_merge((array)$store->get('stakingWallets', []), [$n]));
             return new self($store, $url, $n);
         });
@@ -57,7 +58,34 @@ class Staking
         return true;
     }
     public function slot(): int { return $this->slot; }
-    public function name(): string { return self::WALLET . ($this->slot === 1 ? '' : ' ' . $this->slot); }
+    private static function usual(int $slot): string { return self::WALLET . ($slot === 1 ? '' : ' ' . $slot); }
+    public function name(): string { return $this->info()['name'] ?: self::usual($this->slot); }
+    public function named(): bool { return $this->name() !== self::usual($this->slot); }
+    public static function cleanName(string $n): string { return trim((string)preg_replace('/[\s\p{Z}\p{C}]+/u', ' ', $n)); }
+    /** Why a name can't be used, or '' if it can. $for is the wallet it's meant for, if there is one already. */
+    public static function nameProblem(Store $store, string $name, ?self $for = null): string
+    {
+        if ($name === '') return 'The wallet needs a name.';
+        if (!preg_match('/^.{1,40}$/u', $name)) return 'That name is too long. Use up to 40 characters.';
+        if (!preg_match('/[\p{L}\p{N}]/u', $name)) return 'The name needs at least one letter or number.';
+        $same = function (string $x) use ($name) { return (bool)preg_match('/^' . preg_quote($name, '/') . '$/iu', $x); }; $mine = $for ? $for->info()['address'] : '';
+        foreach (self::all($store) as $n => $s) if ((!$for || $n !== $for->slot) && $same($s->name())) return 'Another of your wallets already has that name.';
+        foreach ((array)$store->get('watch', []) as $a => $w) if ($a !== $mine && $same((string)$w['name'])) return 'Another of your wallets already has that name.';
+        // Payments from a removed wallet are only told apart by their name.
+        if (!$for || !$same(self::usual($for->slot))) foreach ($store->run("SELECT DISTINCT wallet FROM txs WHERE source = 'etherscan' AND wallet IS NOT NULL AND id NOT IN (SELECT id FROM chain)")->fetchAll(PDO::FETCH_COLUMN) as $x)
+            if ($same($x) && !($for && $same($for->name()))) return 'Payments from a wallet you removed still have that name.';
+        return '';
+    }
+    /** Only the label changes. Payments belong to a wallet by its number, so nothing is read again. Rows it added follow, unless you typed another name on them. */
+    public function rename(string $name): void
+    {
+        $this->store->atomic(function () use ($name) {
+            $old = $this->name(); $a = $this->info()['address']; $this->save(['name' => $name]);
+            $this->store->run("UPDATE txs SET wallet = ? WHERE wallet = ? AND source IN ('etherscan', 'wallet') AND id NOT IN (SELECT id FROM chain WHERE slot <> ?)", [$name, $old, $this->slot]);
+            $w = (array)$this->store->get('watch', []);
+            if ($a !== '' && ($w[$a]['name'] ?? null) === $old) { $w[$a]['name'] = $name; $this->store->set('watch', $w); }
+        });
+    }
     /** Payment id => name of the wallet it reached */
     public static function names(Store $store): array
     {
@@ -97,7 +125,7 @@ class Staking
         return $ok;
     }
     private function setting(): string { return 'staking' . ($this->slot === 1 ? '' : $this->slot); }
-    public function info(): array { return (array)$this->store->get($this->setting(), []) + ['address' => '', 'auto' => false, 'at' => 0, 'error' => '', 'errorSince' => 0, 'senders' => []]; }
+    public function info(): array { return (array)$this->store->get($this->setting(), []) + ['name' => '', 'address' => '', 'auto' => false, 'at' => 0, 'error' => '', 'errorSince' => 0, 'senders' => []]; }
     private function save(array $x): void { $this->store->set($this->setting(), $x + $this->info()); }
     public function ready(): bool { return $this->info()['address'] !== '' && $this->hasKey(); }
     public function setAddress(string $a): bool

@@ -175,7 +175,7 @@ class CryptoCom
     private static function match(array $rest, array $stored, ?string $until): array
     {
         $cand = [];
-        $stored = array_filter($stored, function ($t) { $w = $t['wallet'] ?? ''; return ($w === '' || stripos($w, 'crypto') !== false || ($t['source'] ?? '') === 'manual') && strpos($t['note'] ?? '', 'monthly total') === false; });
+        $stored = array_filter($stored, function ($t) { $w = $t['wallet'] ?? ''; return ($w === '' || (stripos($w, 'crypto') !== false && !in_array($t['source'] ?? '', ['etherscan', 'wallet'], true)) || ($t['source'] ?? '') === 'manual') && strpos($t['note'] ?? '', 'monthly total') === false; });
         foreach ($stored as $id => $s) {
             $at = strtotime($s['date']); $ours = strncmp($id, 'cryptocom:', 10) === 0;
             foreach ($rest as $i => $it) {

@@ -172,19 +172,24 @@ class App
             if (!preg_match('/^0x[0-9a-f]{40}$/', $a)) $m = 'That isn\'t an Ethereum address. It starts with 0x and has 40 more characters.';
             foreach ($all as $x) if ($x->info()['address'] === $a) $m = 'That wallet is already here.';
             if ($m === '' && $k !== '' && !Staking::validKey($k)) $m = 'That doesn\'t look like an Etherscan API key. Copy it again from your Etherscan account.';
+            $name = Staking::cleanName($str('name')); if ($m === '' && $name !== '') $m = Staking::nameProblem($this->store, $name);
             if ($m !== '') { $this->flash($m . ' Nothing was added.'); $this->go($back); return; }
-            $s = Staking::create($this->store); $s->setAddress($a); $saved = $k === '' || $s->saveKey($k);
+            $s = Staking::create($this->store); $s->setAddress($a); if ($name !== '') $s->rename($name); $saved = $k === '' || $s->saveKey($k);
             $this->flash($s->name() . ' added.' . ($saved ? '' : ' Its key couldn\'t be saved.') . ($s->ready() ? ' Press its Sync now to see what it finds.' : ' It needs an Etherscan API key.')); $this->go($back); return;
         }
         $s = $all[$w === '' ? 1 : (int)$w] ?? null;
         if (!$s) { $this->flash('That wallet is no longer here.'); $this->go($back); return; }
-        if ($do === 'stake-remove') { $this->flash($s->remove() ? $s->name() . ' removed. The payments it added are still in your list.' : 'That wallet couldn\'t be removed.'); $this->go($back); return; }
+        if ($do === 'stake-remove') { $name = $s->name(); $this->flash($s->remove() ? $name . ' removed. The payments it added are still in your list.' : 'That wallet couldn\'t be removed.'); $this->go($back); return; }
         if ($do === 'stake-save') {
+            $name = isset($_POST['name']) ? Staking::cleanName($str('name')) : $s->name(); $new = $name !== $s->name(); $was = $s->info()['address'];
+            if ($new && ($m = Staking::nameProblem($this->store, $name, $s)) !== '') { $this->flash($m . ' Nothing was changed.'); $this->go($back); return; }
             if ($s->taken($str('address'))) { $this->flash('That address is already another of your wallets.'); $this->go($back); return; }
             if (!$s->setAddress($str('address'))) { $this->flash('That isn\'t an Ethereum address. It starts with 0x and has 40 more characters.'); $this->go($back); return; }
+            if ($new) { $s->rename($name); $this->changed(); }
             if ($str('key') !== '' && !$s->saveKey($str('key'))) { $this->flash('That key couldn\'t be saved. Copy it again from your Etherscan account.'); $this->go($back); return; }
             if ($str('forget') === '1') $s->saveKey('');
-            $this->flash('Saved.' . ($s->ready() ? ' Press Sync now to see what it finds.' : '')); $this->go($back); return;
+            $only = $new && $s->info()['address'] === $was && $str('key') === '' && $str('forget') !== '1';
+            $this->flash($only ? 'Saved. This wallet is now called ' . $name . '.' : 'Saved.' . ($s->ready() ? ' Press Sync now to see what it finds.' : '')); $this->go($back); return;
         }
         if ($do === 'stake-sync') {
             session_write_close(); // so other pages aren't held up meanwhile

@@ -87,7 +87,8 @@ class Coinbase
 
         $cand = [];
         foreach ($stored as $id => $s) {
-            if (($s['wallet'] ?? '') !== '' && stripos($s['wallet'], 'coinbase') === false && ($s['source'] ?? '') !== 'manual') continue;
+            // A staking wallet can have any name, even one with Coinbase in it.
+            if (($s['wallet'] ?? '') !== '' && (stripos($s['wallet'], 'coinbase') === false || in_array($s['source'] ?? '', ['etherscan', 'wallet'], true)) && ($s['source'] ?? '') !== 'manual') continue;
             $at = strtotime($s['date']);
             foreach ($groups as $g) {
                 $first = $rest[$g[0]]; $gap = abs(strtotime($first['date']) - $at);

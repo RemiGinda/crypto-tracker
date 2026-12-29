@@ -86,10 +86,10 @@ function view_attention(App $app): string
     if ($n = count($app->r['needs'])) $li[] = ['<b>' . plural($n, 'value is', 'values are') . ' missing a price</b> and counted as £0 until filled in.', 'needs', '<button class="link" data-sync="history">Look up</button>'];
     if ($n = count($app->r['transferIssues'])) $li[] = ['<b>' . plural($n, 'transfer has', 'transfers have') . ' no matching other side.</b> Check these were moves between your own wallets, not payments or gifts.', 'transfers', ''];
     if (!$app->demo) foreach ($app->wallets() as $w) {
-        $i = $w->info(); $go = url(['page' => 'wallet']); $which = count($app->wallets()) > 1 ? $w->name() : 'your staking wallet';
+        $i = $w->info(); $go = url(['page' => 'wallet']); $which = count($app->wallets()) > 1 || $w->named() ? e($w->name()) : 'your staking wallet';
         if ($i['address'] === '') continue;
         if ($n = $w->count('ask') + $w->count('new')) $li[] = ['<b>' . plural($n, 'payment', 'payments') . ' to ' . $which . ' ' . ($n === 1 ? 'is' : 'are') . ' waiting for you.</b> Not counted until you\'ve had a look.', $go, ''];
-        if ($i['errorSince'] && time() - $i['errorSince'] > 2 * 86400) $li[] = ['<b>' . ucfirst($which) . ' hasn\'t synced for ' . plural((int)((time() - $i['errorSince']) / 86400), 'day', 'days') . '.</b> ' . e($i['error']), $go, ''];
+        if ($i['errorSince'] && time() - $i['errorSince'] > 2 * 86400) $li[] = ['<b>' . ($which === 'your staking wallet' ? 'Your staking wallet' : $which) . ' hasn\'t synced for ' . plural((int)((time() - $i['errorSince']) / 86400), 'day', 'days') . '.</b> ' . e($i['error']), $go, ''];
     }
     if (!$app->demo) {
         $go = url(['page' => 'activity']); $i = $app->activity()->state();
@@ -385,8 +385,8 @@ function view_staking(App $app): string
     $h = $wait ? '<div class="notice"><span><b>' . plural($wait, 'payment is', 'payments are') . ' waiting for you.</b> Not counted here yet.</span><a class="btn" href="' . e(url(['page' => 'wallet'])) . '">Have a look</a></div>' : '';
     if (!$list) return $h . '<section class="card empty"><h2>No staking rewards yet</h2><p>' . (!$set ? 'Add your validator\'s wallet and its income shows up here.' : 'Income from your validator shows up here once it\'s added.') . '</p>' . $wallet . '</section>';
     $eth = $gbp = 0.0; $none = 0; $years = $by = []; $names = Staking::names($app->store); $rows = '';
-    $of = function ($t) use ($names) { return $names[$t['id']] ?? ($t['wallet'] ?? '' ?: Staking::WALLET); };
-    foreach ($list as $t) $many = $many || $of($t) !== Staking::WALLET; // a removed wallet's payments still count
+    $of = function ($t) use ($names, $all) { return $names[$t['id']] ?? ($t['wallet'] ?? '' ?: $all[1]->name()); };
+    foreach ($list as $t) $many = $many || $of($t) !== $all[1]->name(); // a removed wallet's payments still count
     $live = $app->live['ETH']['gbp'] ?? null;
     foreach ($list as $t) {
         $d = Engine::ukDay($t['date']); $y = Engine::taxYear($d); $v = Engine::valueOf($t, [$app, 'priceOn']); $q = (float)$t['inQty']; $p = explode(':', $t['id']);
@@ -422,13 +422,13 @@ function view_wallet(App $app): string
     foreach ($all as $s) $h .= wallet_part($app, $s, count($all) > 1);
     if ($first) return $h;
     $key = $all[1]->hasKey();
-    return $h . '<section class="card"><div class="card-head"><h2>Add another wallet</h2></div><form method="post" action="index.php" class="stack" autocomplete="off">' . csrf() . '<input type="hidden" name="do" value="stake-save"><input type="hidden" name="w" value="new"><p class="muted">For another validator that pays into a different address. It gets its own first look, and nothing changes for the wallets you already have.</p><label class="f">Address the validator pays into<input name="address" placeholder="0x…" spellcheck="false" required></label><label class="f">Etherscan API key' . ($key ? ' (optional)' : '') . '<input type="password" name="key" autocomplete="new-password" placeholder="' . ($key ? 'Leave empty to use the key you\'ve already saved' : 'Free from your Etherscan account, under API Keys') . '"></label><div class="row"><button class="btn">Add wallet</button></div></form></section>';
+    return $h . '<section class="card"><div class="card-head"><h2>Add another wallet</h2></div><form method="post" action="index.php" class="stack" autocomplete="off">' . csrf() . '<input type="hidden" name="do" value="stake-save"><input type="hidden" name="w" value="new"><p class="muted">For another validator that pays into a different address. It gets its own first look, and nothing changes for the wallets you already have.</p><label class="f">Name (optional)<input name="name" maxlength="40" autocomplete="off"></label><label class="f">Address the validator pays into<input name="address" placeholder="0x…" spellcheck="false" required></label><label class="f">Etherscan API key' . ($key ? ' (optional)' : '') . '<input type="password" name="key" autocomplete="new-password" placeholder="' . ($key ? 'Leave empty to use the key you\'ve already saved' : 'Free from your Etherscan account, under API Keys') . '"></label><div class="row"><button class="btn">Add wallet</button></div></form></section>';
 }
 
 /** One wallet on that page: what's waiting for you, then its settings. */
 function wallet_part(App $app, Staking $s, bool $many): string
 {
-    $i = $s->info(); $new = $s->items('new'); $ask = $s->items('ask'); $h = ''; $slot = '<input type="hidden" name="w" value="' . $s->slot() . '">'; $own = $s->hasOwnKey(); $extra = $s->slot() > 1; $at = $many ? ' · ' . $s->name() : '';
+    $i = $s->info(); $new = $s->items('new'); $ask = $s->items('ask'); $h = ''; $slot = '<input type="hidden" name="w" value="' . $s->slot() . '">'; $own = $s->hasOwnKey(); $extra = $s->slot() > 1; $at = $many ? ' · ' . e($s->name()) : '';
     $link = function ($x) { $p = explode(':', $x['id']); return '<a href="https://etherscan.io/' . ($x['kind'] === 't' || $x['kind'] === 'i' ? 'tx/' . e($p[2]) : 'block/' . (int)$x['block']) . '" target="_blank" rel="noopener noreferrer">Etherscan</a>'; };
     $day = function ($x) { return Engine::ukDay(gmdate('Y-m-d\TH:i:s\Z', (int)$x['at'])); };
     if ($ask) {
@@ -449,10 +449,10 @@ function wallet_part(App $app, Staking $s, bool $many): string
         foreach ($new as $k => $x) { $v = Engine::valueOf($txs[$k], [$app, 'priceOn']); $h .= '<tr><td class="nw">' . dmy($day($x)) . '</td><td>' . Staking::KINDS[$x['kind']] . ($x['kind'] === 'w' ? ' ' . e($x['validator']) : '') . '</td><td class="n">' . pqty((float)$x['income']) . ' ETH</td><td class="n">' . ($v === null ? 'No price' : pgbp($v)) . '</td><td class="n small">' . $link($x) . '</td></tr>'; }
         $h .= '</tbody></table></div></details></div><form method="post" action="index.php" class="actions">' . csrf() . $slot . $ids . '<input type="hidden" name="do" value="stake-accept"><button class="btn primary">Add ' . plural(count($new), 'payment', 'payments') . '</button></form></section>';
     }
-    $h .= '<section class="card"><div class="card-head"><h2>' . ($many ? $s->name() : 'Staking wallet') . '</h2>' . ($s->ready() ? act('stake-sync', 'Sync now', $new || $ask ? 'btn' : 'btn primary', ['w' => (string)$s->slot()]) : '') . '</div><div class="stack">';
+    $h .= '<section class="card"><div class="card-head"><h2>' . ($many || $s->named() ? e($s->name()) : 'Staking wallet') . '</h2>' . ($s->ready() ? act('stake-sync', 'Sync now', $new || $ask ? 'btn' : 'btn primary', ['w' => (string)$s->slot()]) : '') . '</div><div class="stack">';
     if ($i['error'] !== '') $h .= '<p><span class="warnmark">!</span>' . e($i['error']) . '</p>';
     $h .= '<p class="muted">' . ($i['auto'] ? 'Income is added by itself. Anything unclear waits here for you.' : 'The first sync only shows what it finds. Nothing is added until you say so. After that, income is added by itself.') . ' Only what reaches this address is counted, not rewards still inside the validator.' . ($i['at'] ? ' Last synced ' . ago((int)$i['at']) . '.' : '') . '</p>'
-        . '<form method="post" action="index.php" class="stack" autocomplete="off">' . csrf() . $slot . '<input type="hidden" name="do" value="stake-save"><label class="f">Address the validator pays into<input name="address" value="' . e($i['address']) . '" placeholder="0x…" spellcheck="false"></label><label class="f">Etherscan API key<input type="password" name="key" autocomplete="new-password" placeholder="' . ($own ? 'Saved. Type a new one to replace it' : ($s->hasKey() ? 'Uses the first wallet\'s key. Type one to give this wallet its own' : 'Free from your Etherscan account, under API Keys')) . '"></label>'
+        . '<form method="post" action="index.php" class="stack" autocomplete="off">' . csrf() . $slot . '<input type="hidden" name="do" value="stake-save"><label class="f">Name<input name="name" value="' . e($s->name()) . '" maxlength="40" autocomplete="off" required></label><label class="f">Address the validator pays into<input name="address" value="' . e($i['address']) . '" placeholder="0x…" spellcheck="false"></label><label class="f">Etherscan API key<input type="password" name="key" autocomplete="new-password" placeholder="' . ($own ? 'Saved. Type a new one to replace it' : ($s->hasKey() ? 'Uses the first wallet\'s key. Type one to give this wallet its own' : 'Free from your Etherscan account, under API Keys')) . '"></label>'
         . ($own ? '<label class="small muted"><input type="checkbox" name="forget" value="1"> ' . ($extra ? 'Delete this key and use the first wallet\'s' : 'Delete the saved key' . ($many ? '. Wallets without their own key use it too' : '')) . '</label>' : '') . '<p class="small muted">The key stays on ' . ($app->backup->on() ? 'the server' : 'this computer') . '. It\'s never shown again and isn\'t in your backups.' . ($i['address'] !== '' ? ' Changing the address starts over with a new first look.' : '') . '</p><div class="row"><button class="btn' . ($s->ready() ? '' : ' primary') . '">Save</button></div></form>' . ($extra ? '<div class="row" style="justify-content:space-between"><p class="small muted">Removing it stops the syncing. Payments already in your list stay there.</p>' . act('stake-remove', 'Remove wallet', 'btn danger', ['w' => (string)$s->slot()], 'data-confirm="Click again to remove"') . '</div>' : '') . '</div></section>';
     return $h;
 }
