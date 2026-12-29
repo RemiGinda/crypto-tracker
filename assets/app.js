@@ -44,6 +44,14 @@
   document.addEventListener('click', e => {
     const s = e.target.closest('[data-sync]'); if (s) { e.preventDefault(); sync(s.dataset.sync.split(',')); return; }
     if (e.target.id === 'print') window.print();
+    // The Self Assessment report: all of it, or only the workings to attach. The title becomes the PDF's file name.
+    const p = e.target.closest('[data-print]');
+    if (p) {
+      if (isPrivate()) { toast('Private mode is hiding the amounts. Press the eye to show them, then print.'); return; }
+      const was = document.title; document.title = p.dataset.title; body.classList.toggle('only-workings', p.dataset.print === 'workings');
+      addEventListener('afterprint', () => { document.title = was; body.classList.remove('only-workings'); }, { once: true });
+      window.print();
+    }
     const c = e.target.closest('[data-confirm]'); if (c && !c.dataset.sure) { e.preventDefault(); c.dataset.sure = 1; c.textContent = c.dataset.confirm; }
   });
   document.addEventListener('change', e => { if ('submit' in e.target.dataset) e.target.form.submit(); });
@@ -57,7 +65,7 @@
     redraw();
   };
   // Other open tabs follow, and so does a page the browser kept for the Back button.
-  const tell = () => { if ($('.eye')) try { localStorage.setItem('private', isPrivate() ? '1' : '0'); } catch { /* storage is off */ } };
+  const tell = first => { if ($('.eye') && !(first && root.hasAttribute('data-reveal'))) try { localStorage.setItem('private', isPrivate() ? '1' : '0'); } catch { /* storage is off */ } };
   let keeping = Promise.resolve();
   document.addEventListener('submit', e => {
     if (!e.target.querySelector('.eye')) return;
@@ -262,5 +270,5 @@
       tip.style.left = (px > r.width / 2 ? px - tip.offsetWidth - 12 : px + 12) + 'px'; tip.style.top = '10px';
     });
   }
-  chart(); tell();
+  chart(); tell(true);
 })();

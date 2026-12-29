@@ -2,22 +2,23 @@
 const PAGES = ['overview' => 'Overview', 'transactions' => 'Transactions', 'staking' => 'Staking rewards', 'tax' => 'Tax', 'import' => 'Import', 'settings' => 'Settings'];
 
 /** The private mode switch. The page always holds the figures, and html[data-private] in style.css hides them, so nothing masked can reach a form or the records. */
-function eye(App $app): string
+function eye(App $app, bool $reveal = false): string
 {
-    $on = (bool)$app->store->get('private', false);
+    $on = !$reveal && $app->store->get('private', false);
     $svg = '<svg class="%s" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">%s</svg>';
     return act('private', sprintf($svg, 'open', '<path d="M2 12c2.6-4.4 6-6.6 10-6.6s7.4 2.2 10 6.6c-2.6 4.4-6 6.6-10 6.6S4.6 16.4 2 12z"/><circle cx="12" cy="12" r="3"/>') . sprintf($svg, 'shut', '<path d="M2 9c2.6 4.4 6 6.6 10 6.6S19.4 13.4 22 9M4.9 12.7l-2.4 2.8M9.3 15.2l-1 3.8M14.7 15.2l1 3.8M19.1 12.7l2.4 2.8"/>'),
         'eye', ['on' => $on ? '0' : '1', 'back' => http_build_query(array_filter($_GET, 'is_string'))], 'aria-label="Private mode, hides amounts" aria-pressed="' . ($on ? 'true' : 'false') . '" title="' . ($on ? 'Show amounts' : 'Hide amounts') . '"');
 }
 
-function page(string $page, string $body, ?App $app = null): string
+/** $reveal shows this one page in full even in private mode, after the visitor asked for it. */
+function page(string $page, string $body, ?App $app = null, bool $reveal = false): string
 {
     $theme = $app ? $app->store->get('theme', 'dark') : 'dark';
     $nav = $tools = $top = $end = ''; $auto = '';
     if ($app) {
-        foreach (PAGES as $k => $l) $nav .= '<a href="' . e($k === 'overview' ? 'index.php' : url(['page' => $k])) . '"' . ($k === $page || (($page === 'edit' || $page === 'activity') && $k === 'transactions') || ($page === 'wallet' && $k === 'staking') ? ' aria-current="page"' : '') . ">$l</a>";
+        foreach (PAGES as $k => $l) $nav .= '<a href="' . e($k === 'overview' ? 'index.php' : url(['page' => $k])) . '"' . ($k === $page || (($page === 'edit' || $page === 'activity') && $k === 'transactions') || ($page === 'wallet' && $k === 'staking') || ($page === 'report' && $k === 'tax') ? ' aria-current="page"' : '') . ">$l</a>";
         // On the overview the eye is beside the portfolio value, except when there isn't one yet.
-        $tools = ($page === 'overview' ? '' : eye($app)) . '<button class="btn" id="prices" data-sync="history,live,chart">Update prices</button>' . act('theme', $theme === 'dark' ? 'Light' : 'Dark', 'btn', ['back' => http_build_query(array_filter($_GET, 'is_string'))], 'aria-label="Switch to ' . ($theme === 'dark' ? 'light' : 'dark') . ' theme"');
+        $tools = ($page === 'overview' ? '' : eye($app, $reveal)) . '<button class="btn" id="prices" data-sync="history,live,chart">Update prices</button>' . act('theme', $theme === 'dark' ? 'Light' : 'Dark', 'btn', ['back' => http_build_query(array_filter($_GET, 'is_string'))], 'aria-label="Switch to ' . ($theme === 'dark' ? 'light' : 'dark') . ' theme"');
         if ($app->demo) $top = '<div class="notice"><span><b>Sample data.</b> These transactions and prices are made up. Nothing here is saved.</span>' . act('undemo', 'Use my own data') . '</div>';
         else {
             $changed = $app->store->get('changedAt', 0); $backup = $app->store->get('backupAt', 0);
@@ -27,7 +28,7 @@ function page(string $page, string $body, ?App $app = null): string
             if ($page === 'overview' && $app->txs && $changed > $backup && time() - $backup > ($server ? 1 : 7) * 86400) $end = '<div class="notice"><span>' . ($server ? 'You have changes that aren\'t in a downloaded backup yet. If the server is lost, so are its own backups.' : 'You have changes that aren\'t backed up.') . '</span>' . act('backup', 'Download backup') . '</div>';
             // Live prices are fetched on every page (see tick in app.js). This is the slower check for missing past prices.
             $stale = $app->r['holdings'] && time() - $app->store->get('historyAt', 0) > 600;
-            if ($page !== 'import' && $page !== 'edit' && ($stale || !empty($_SESSION['auto']))) { $auto = ' data-auto="history' . ($page === 'overview' ? ',days' : '') . '"'; unset($_SESSION['auto']); }
+            if ($page !== 'import' && $page !== 'edit' && $page !== 'report' && ($stale || !empty($_SESSION['auto']))) { $auto = ' data-auto="history' . ($page === 'overview' ? ',days' : '') . '"'; unset($_SESSION['auto']); }
             $auto .= ' data-live' . ($page === 'overview' ? '="page"' : '');
         }
     }
@@ -35,7 +36,7 @@ function page(string $page, string $body, ?App $app = null): string
     $toast = $flash ? '<span>' . e($flash['msg']) . '</span>' . ($flash['undo'] ? act('undo', 'Undo', 'link') : '') : '';
     $v = max(@filemtime(dirname(__DIR__) . '/assets/app.js'), @filemtime(dirname(__DIR__) . '/assets/style.css'));
     $icon = 'assets/icon.svg?v=' . @filemtime(dirname(__DIR__) . '/assets/icon.svg');
-    return '<!DOCTYPE html><html lang="en-GB" data-theme="' . $theme . '"' . ($app && $app->store->get('private', false) ? ' data-private' : '') . '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . e(PAGES[$page] ?? ($page === 'wallet' ? 'Staking wallet' : ($page === 'activity' ? 'New transactions' : 'Portfolio'))) . ' · Crypto Tracker</title>'
+    return '<!DOCTYPE html><html lang="en-GB" data-theme="' . $theme . '"' . ($app && $app->store->get('private', false) ? ($reveal ? ' data-reveal' : ' data-private') : '') . '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . e(PAGES[$page] ?? ($page === 'wallet' ? 'Staking wallet' : ($page === 'activity' ? 'New transactions' : ($page === 'report' ? 'Self Assessment guide' : 'Portfolio')))) . ' · Crypto Tracker</title>'
         . '<link rel="icon" type="image/svg+xml" href="' . $icon . '"><link rel="stylesheet" href="assets/style.css?v=' . $v . '"><script src="assets/app.js?v=' . $v . '" defer></script></head>'
         . '<body data-csrf="' . e($_SESSION['csrf'] ?? '') . '"' . $auto . '><header><h1><img src="' . $icon . '" alt="">Crypto Tracker</h1><nav aria-label="Sections">' . $nav . '</nav>' . ($app ? view_ticker($app) : '') . '<div class="tools">' . $tools . '</div></header>'
         . "<main>$top$body$end</main>" . '<div id="toast" role="status"' . ($toast ? ' class="on"' : '') . ">$toast</div></body></html>";
@@ -264,7 +265,7 @@ function view_report(App $app, array $s, bool $current): string
         elseif ($v > $max * 0.9) $near[] = "<li><span>$name" . ($far ?: '') . ': <b>' . pgbp($v) . '</b>, only ' . pgbp($max - $v) . ' under the ' . gbp($max, 0) . " $what.</span></li>";
     }
     $notes = array_column($app->txs, 'note', 'id');
-    $est = count(array_filter($s['disposals'], function ($d) use ($notes) { foreach ($d['txIds'] as $id) if (stripos((string)($notes[$id] ?? ''), 'estimated') !== false) return true; return false; }));
+    $est = count(array_filter($s['disposals'], function ($d) use ($notes) { return SelfAssessment::estimated($d, $notes); }));
     if (in_array($s['year'], $app->reportedYears(), true)) {
         return '<section class="report"><div class="row"><span>' . $label . ' is marked as reported to HMRC.</span>' . act('unreported', 'Undo', 'link noprint', ['year' => $s['year']]) . '</div>'
             . ($est ? '<p class="small muted">Part of these figures is estimated: ' . $est . ' of the ' . plural($s['count'], 'disposal', 'disposals') . ', marked in the transaction notes.</p>' : '') . '</section>';
@@ -290,7 +291,7 @@ function view_tax(App $app, array $g): string
     $inc = count(array_filter($app->r['income'], function ($x) use ($year) { return Engine::taxYear($x['day']) === $year; }));
     $recent = array_filter($app->r['disposals'], function ($d) use ($today) { return $d['day'] > Engine::addDays($today, -30); });
     $h = '<div class="row noprint" style="justify-content:space-between"><div class="row"><form method="get" action="index.php" class="inline"><input type="hidden" name="page" value="tax">' . select('year', $opts, $year, 'aria-label="Tax year" data-submit') . '<noscript><button class="btn">Go</button></noscript></form>'
-        . '<form method="post" action="index.php" class="inline">' . csrf() . '<input type="hidden" name="do" value="band"><input type="hidden" name="year" value="' . $year . '">' . select('band', ['basic' => 'Lower rate', 'higher' => 'Higher rate'], $band, 'aria-label="Tax rate" data-submit') . '<noscript><button class="btn">Go</button></noscript></form></div><div class="row"><button class="btn" id="print">Print</button><a class="btn" href="' . e(url(['page' => 'export-tax', 'year' => $year])) . '">Export CSV</a></div></div>' . view_report($app, $s, $year === $now) . view_attention($app)
+        . '<form method="post" action="index.php" class="inline">' . csrf() . '<input type="hidden" name="do" value="band"><input type="hidden" name="year" value="' . $year . '">' . select('band', ['basic' => 'Lower rate', 'higher' => 'Higher rate'], $band, 'aria-label="Tax rate" data-submit') . '<noscript><button class="btn">Go</button></noscript></form></div><div class="row"><a class="btn primary" href="' . e(url(['page' => 'report', 'year' => $year])) . '">Self Assessment report</a><button class="btn" id="print">Print</button><a class="btn" href="' . e(url(['page' => 'export-tax', 'year' => $year])) . '">Export CSV</a></div></div>' . view_report($app, $s, $year === $now) . view_attention($app)
         . '<div class="two"><section class="card"><div class="card-head"><h2>Capital gains, ' . $label . '</h2></div><dl class="sum"><dt>Number of disposals</dt><dd>' . $s['count'] . '</dd>';
     foreach (['Disposal proceeds' => 'proceeds', 'Allowable costs' => 'costs', 'Gains' => 'gains', 'Losses' => 'losses'] as $l => $k) $h .= "<dt>$l</dt><dd>" . pgbp($s[$k]) . '</dd>';
     $h .= '<dt class="t">Net</dt><dd class="t ' . tone($s['net']) . '">' . psigned($s['net']) . '</dd><dt>Tax-free allowance</dt><dd>' . gbp($s['aea']) . '</dd><dt>Taxable</dt><dd>' . pgbp($s['taxable']) . '</dd><dt class="t">Estimated tax at ' . (isset($r['before']) ? $r['before']['rates'][$i] . '% / ' : '') . $r['rates'][$i] . '%</dt><dd class="t">' . pgbp($s['tax']) . '</dd></dl><p class="small muted" style="margin-top:14px">'

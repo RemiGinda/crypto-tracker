@@ -95,6 +95,7 @@ class App
             case 'transactions': $body = view_transactions($this, $_GET); break;
             case 'edit': $body = view_edit($this, $_GET); break;
             case 'tax': $body = view_tax($this, $_GET); break;
+            case 'report': $reveal = ($_SESSION['reveal'] ?? 0) > time() - 60; unset($_SESSION['reveal']); $body = view_selfassessment($this, $_GET, $reveal); break;
             case 'import': $body = view_import($this); break;
             case 'wallet': $body = view_wallet($this); break;
             case 'staking': $body = view_staking($this); break;
@@ -102,7 +103,7 @@ class App
             case 'settings': $body = view_settings($this, $_GET); break;
             default: $page = 'overview'; $body = view_overview($this);
         }
-        echo page($page, $body, $this);
+        echo page($page, $body, $this, $reveal ?? false);
     }
 
     private function go(array $q = []): void { header('Location: index.php' . ($q ? '?' . http_build_query($q) : ''), true, 303); }
@@ -117,6 +118,7 @@ class App
         if ($do === 'theme') { $this->store->set('theme', $this->store->get('theme', 'dark') === 'dark' ? 'light' : 'dark'); parse_str($str('back'), $q); $this->go($q); return; }
         if ($do === 'private') { $this->store->set('private', $str('on') === '1'); if ($str('js') === '1') { http_response_code(204); return; } parse_str($str('back'), $q); $this->go($q); return; }
         if ($do === 'ccy') { if (isset(Currency::ALL[$str('ccy')])) $this->store->set('headerCcy', $str('ccy')); http_response_code(204); return; }
+        if ($do === 'reveal') { $_SESSION['reveal'] = time(); $this->go(['page' => 'report', 'year' => $str('year')]); return; } // shows the report once in private mode
         if ($do === 'band') { $this->store->set('band', $str('band') === 'basic' ? 'basic' : 'higher'); $this->go(['page' => 'tax', 'year' => $str('year')]); return; }
         if ($do === 'usd') { $this->store->set('usdAsCoin', $str('usd') === 'coin'); $_SESSION['auto'] = true; $this->go(['page' => 'settings']); return; }
         if ($do === 'upload') { $_SESSION['demo'] = $this->demo = false; $this->upload(); return; }

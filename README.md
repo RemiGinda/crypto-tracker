@@ -1,6 +1,6 @@
 # Crypto Tracker
 
-A private crypto portfolio tracker for UK tax: holdings, capital gains with HMRC's same-day, 30-day and pooling rules, staking income, and imports from Crypto.com, Coinbase, Kraken and CoinTracking. Plain PHP and one SQLite file. Nothing to build.
+A private crypto portfolio tracker for UK tax: holdings, capital gains with HMRC's same-day, 30-day and pooling rules, staking income, a Self Assessment report with box numbers, and imports from Crypto.com, Coinbase, Kraken and CoinTracking. Plain PHP and one SQLite file. Nothing to build.
 
 **This repository holds the code only.** It has no transactions, wallet addresses, API keys or server settings, so it can't bring your records back by itself. Keep a downloaded backup (Settings, Download backup) somewhere safe as well.
 
