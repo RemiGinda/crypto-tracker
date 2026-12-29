@@ -2,7 +2,7 @@
 // Portfolio tracker: entry point. Checks the setup, handles actions, then shows a page.
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
-foreach (['helpers', 'Engine', 'Importers', 'CryptoCom', 'Coinbase', 'Store', 'Backup', 'Prices', 'Staking', 'Demo', 'App', 'views'] as $f) require __DIR__ . "/lib/$f.php";
+foreach (['helpers', 'Engine', 'Importers', 'CryptoCom', 'Coinbase', 'Store', 'Backup', 'Prices', 'Staking', 'Activity', 'Demo', 'App', 'views'] as $f) require __DIR__ . "/lib/$f.php";
 $config = require __DIR__ . '/config.php';
 
 header("Content-Security-Policy: default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");

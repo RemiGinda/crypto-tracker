@@ -62,3 +62,7 @@ To go back to an earlier point, use Restore on the Settings page with a download
 ## Staking wallet
 
 The Staking wallet page (from Settings) reads income from your Ethereum validator through the Etherscan API. `crypto-tracker-sync.timer` runs `sync-wallet.php` every 6 hours, which leaves out any wallet whose first sync hasn't been approved on that page. The API key is in `/var/lib/crypto-tracker/etherscan.key` (a further wallet can have its own, `etherscan-2.key` and so on), not in the database or its backups. See the log with `journalctl -u crypto-tracker-sync`.
+
+## New transactions
+
+The New transactions page (a link on Transactions) reads the wallets you choose to watch, in the same 6-hour run and with the same API key. Each transaction it finds waits for an answer, and nothing is recorded before that.

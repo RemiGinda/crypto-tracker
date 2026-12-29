@@ -2,7 +2,7 @@
 /**
  * Prices. Today's come from CoinGecko, past days from Coinbase Exchange daily closes (CoinGecko as fallback, last 365 days only).
  * The chart also uses DefiLlama for days Coinbase never listed a coin. Those prices are kept apart and never used for tax.
- * Only coin names and dates are ever sent, never amounts.
+ * Only coin names, token contracts and dates are ever sent, never amounts or your addresses.
  * Work is done in short slices: when time runs out or a service asks for a pause, Paused is thrown and the page calls again.
  */
 class Paused extends Exception { public $wait; public function __construct(float $wait = 0) { parent::__construct('paused'); $this->wait = $wait; } }
@@ -79,6 +79,12 @@ class Prices
             return;
         }
         $this->store->set('liveAt', time());
+    }
+    /** The CoinGecko entry of an Ethereum token, or null if it isn't listed. */
+    public function token(string $contract): ?array
+    {
+        $j = $this->getJSON(self::CG . '/coins/ethereum/contract/' . rawurlencode($contract));
+        return isset($j['id'], $j['symbol']) ? ['id' => (string)$j['id'], 'symbol' => (string)$j['symbol']] : null;
     }
     public function search(string $q): array
     {

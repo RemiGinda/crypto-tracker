@@ -112,7 +112,8 @@ class Staking
     public function forget(array $x = []): void { $this->store->run('DELETE FROM chain WHERE slot = ?', [$this->slot]); $this->save($x + ['auto' => false, 'error' => '', 'errorSince' => 0]); }
 
     // ---- reading Etherscan
-    private function get(array $q, int $try = 0)
+    /** Also used by Activity, with the same key and limits. */
+    public function get(array $q, int $try = 0)
     {
         $gap = 0.4 - (microtime(true) - self::$last); if ($gap > 0) usleep((int)($gap * 1e6)); // the free plan allows 3 calls a second
         self::$last = microtime(true);
@@ -125,12 +126,13 @@ class Staking
         if (($code === 429 || stripos($said, 'rate limit') !== false) && $try < 3) { sleep(1 + $try); return $this->get($q, $try + 1); }
         if ($code !== 200 || !is_array($j)) throw new StakingError("Etherscan answered with error $code. It will be tried again.");
         if (stripos($said, 'api key') !== false) throw new StakingError('Etherscan didn\'t accept the API key. A new key can take a few minutes to start working.');
+        if (isset($j['jsonrpc']) && $q['action'] === 'eth_call') return [$said]; // empty when the contract has no answer
         if (isset($j['jsonrpc'])) { if (!is_array($j['result'] ?? null)) throw new StakingError('Etherscan didn\'t send a block or transaction that was asked for.'); return $j['result']; }
         if (is_array($j['result'] ?? null) && (($j['status'] ?? '') === '1' || !$j['result'])) return $j['result'];
         throw new StakingError('Etherscan said: ' . clip(str_replace($this->key(), '…', $said ?: (string)($j['message'] ?? 'nothing useful')), 160));
     }
     /** Every row of one list from $from on, oldest first. Etherscan stops at 10,000 rows per search, so each page starts at the last block seen. */
-    private function rows(string $action, string $address, int $from): array
+    public function rows(string $action, string $address, int $from): array
     {
         $all = [];
         for ($i = 0; $i < 100; $i++) {

@@ -6,7 +6,7 @@ function page(string $page, string $body, ?App $app = null): string
     $theme = $app ? $app->store->get('theme', 'dark') : 'dark';
     $nav = $tools = $top = $end = ''; $auto = '';
     if ($app) {
-        foreach (PAGES as $k => $l) $nav .= '<a href="' . e($k === 'overview' ? 'index.php' : url(['page' => $k])) . '"' . ($k === $page || ($page === 'edit' && $k === 'transactions') || ($page === 'wallet' && $k === 'staking') ? ' aria-current="page"' : '') . ">$l</a>";
+        foreach (PAGES as $k => $l) $nav .= '<a href="' . e($k === 'overview' ? 'index.php' : url(['page' => $k])) . '"' . ($k === $page || (($page === 'edit' || $page === 'activity') && $k === 'transactions') || ($page === 'wallet' && $k === 'staking') ? ' aria-current="page"' : '') . ">$l</a>";
         $tools = '<button class="btn" id="prices" data-sync="history,live,chart">Update prices</button>' . act('theme', $theme === 'dark' ? 'Light' : 'Dark', 'btn', ['back' => http_build_query(array_filter($_GET, 'is_string'))], 'aria-label="Switch to ' . ($theme === 'dark' ? 'light' : 'dark') . ' theme"');
         if ($app->demo) $top = '<div class="notice"><span><b>Sample data.</b> These transactions and prices are made up. Nothing here is saved.</span>' . act('undemo', 'Use my own data') . '</div>';
         else {
@@ -25,7 +25,7 @@ function page(string $page, string $body, ?App $app = null): string
     $toast = $flash ? '<span>' . e($flash['msg']) . '</span>' . ($flash['undo'] ? act('undo', 'Undo', 'link') : '') : '';
     $v = max(@filemtime(dirname(__DIR__) . '/assets/app.js'), @filemtime(dirname(__DIR__) . '/assets/style.css'));
     $icon = 'assets/icon.svg?v=' . @filemtime(dirname(__DIR__) . '/assets/icon.svg');
-    return '<!DOCTYPE html><html lang="en-GB" data-theme="' . $theme . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . e(PAGES[$page] ?? ($page === 'wallet' ? 'Staking wallet' : 'Portfolio')) . ' · Crypto Tracker</title>'
+    return '<!DOCTYPE html><html lang="en-GB" data-theme="' . $theme . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . e(PAGES[$page] ?? ($page === 'wallet' ? 'Staking wallet' : ($page === 'activity' ? 'New transactions' : 'Portfolio'))) . ' · Crypto Tracker</title>'
         . '<link rel="icon" type="image/svg+xml" href="' . $icon . '"><link rel="stylesheet" href="assets/style.css?v=' . $v . '"><script src="assets/app.js?v=' . $v . '" defer></script></head>'
         . '<body data-csrf="' . e($_SESSION['csrf'] ?? '') . '"' . $auto . '><header><h1><img src="' . $icon . '" alt="">Crypto Tracker</h1><nav aria-label="Sections">' . $nav . '</nav>' . ($app ? view_ticker($app) : '') . '<div class="tools">' . $tools . '</div></header>'
         . "<main>$top$body$end</main>" . '<div id="toast" role="status"' . ($toast ? ' class="on"' : '') . ">$toast</div></body></html>";
@@ -79,6 +79,11 @@ function view_attention(App $app): string
         if ($i['address'] === '') continue;
         if ($n = $w->count('ask') + $w->count('new')) $li[] = ['<b>' . plural($n, 'payment', 'payments') . ' to ' . $which . ' ' . ($n === 1 ? 'is' : 'are') . ' waiting for you.</b> Not counted until you\'ve had a look.', $go, ''];
         if ($i['errorSince'] && time() - $i['errorSince'] > 2 * 86400) $li[] = ['<b>' . ucfirst($which) . ' hasn\'t synced for ' . plural((int)((time() - $i['errorSince']) / 86400), 'day', 'days') . '.</b> ' . e($i['error']), $go, ''];
+    }
+    if (!$app->demo) {
+        $go = url(['page' => 'activity']); $i = $app->activity()->state();
+        if ($n = $app->activity()->count('ask')) $li[] = ['<b>' . plural($n, 'new transaction needs', 'new transactions need') . ' an answer from you.</b> Not counted until you say what ' . ($n === 1 ? 'it was.' : 'they were.'), $go, ''];
+        if ($i['errorSince'] && time() - $i['errorSince'] > 2 * 86400) $li[] = ['<b>Your wallets haven\'t been checked for new transactions for ' . plural((int)((time() - $i['errorSince']) / 86400), 'day', 'days') . '.</b> ' . e($i['error']), $go, ''];
     }
     if (!$li) return '';
     $h = '';
@@ -190,7 +195,7 @@ function view_transactions(App $app, array $g): string
     })));
     if ($app->demo) usort($list, function ($a, $b) { return strcmp($b['date'], $a['date']); });
     $h = '<section class="card"><div class="card-head"><form class="row" method="get" action="index.php"><input type="hidden" name="page" value="transactions"><input type="search" name="q" placeholder="Search coin, wallet, note" aria-label="Search transactions" value="' . e($q) . '">' . select('type', ['' => 'All types'] + TYPES, $type, 'aria-label="Filter by type" data-submit') . '<button class="btn">Search</button></form><div class="row"><form method="post" action="index.php" enctype="multipart/form-data" class="inline">' . csrf() . '<input type="hidden" name="do" value="upload"><input type="hidden" name="from" value="cryptocom"><label class="btn pick" title="Token Wallet or Cash Wallet export from the Crypto.com App. You see what will be added before anything is saved.">Import Crypto.com CSV<input type="file" name="file" accept=".csv,text/csv" data-upload></label><noscript><button class="btn">Go</button></noscript></form><form method="post" action="index.php" enctype="multipart/form-data" class="inline">' . csrf() . '<input type="hidden" name="do" value="upload"><input type="hidden" name="from" value="coinbase"><label class="btn pick" title="Statement from Coinbase, downloaded as a CSV. You see what will be added before anything is saved.">Import Coinbase CSV<input type="file" name="file" accept=".csv,text/csv" data-upload></label><noscript><button class="btn">Go</button></noscript></form><a class="btn" href="' . e(url(['page' => 'export-tx'])) . '">Export CSV</a><a class="btn primary" href="' . e(url(['page' => 'edit'])) . '">Add transaction</a></div></div>'
-        . '<p class="small muted" style="margin-bottom:8px">' . plural(count($list), 'transaction', 'transactions') . ($ids !== null ? ' that need a look. <a href="' . e(url(['page' => 'transactions'])) . '">Show all</a>' : '') . '</p>';
+        . '<p class="small muted" style="margin-bottom:8px">' . plural(count($list), 'transaction', 'transactions') . ($ids !== null ? ' that need a look. <a href="' . e(url(['page' => 'transactions'])) . '">Show all</a>' : '') . ($app->demo ? '' : ' · <a href="' . e(url(['page' => 'activity'])) . '">New from your wallets' . (($w = $app->activity()->count('ask')) ? ' (' . $w . ')' : '') . '</a>') . '</p>';
     if (!$list) return $h . '<p class="muted">Nothing matches.</p></section>';
     $h .= '<div class="tw"><table><thead><tr><th>Date</th><th>Type</th><th class="n">Out</th><th class="n">In</th><th class="n">Fee</th><th class="n">Value</th><th>Wallet</th><th></th></tr></thead><tbody>';
     foreach (array_slice($list, 0, $n) as $t) {
@@ -425,6 +430,52 @@ function wallet_part(App $app, Staking $s, bool $many): string
     $h .= '<p class="muted">' . ($i['auto'] ? 'Income is added by itself. Anything unclear waits here for you.' : 'The first sync only shows what it finds. Nothing is added until you say so. After that, income is added by itself.') . ' Only what reaches this address is counted, not rewards still inside the validator.' . ($i['at'] ? ' Last synced ' . ago((int)$i['at']) . '.' : '') . '</p>'
         . '<form method="post" action="index.php" class="stack" autocomplete="off">' . csrf() . $slot . '<input type="hidden" name="do" value="stake-save"><label class="f">Address the validator pays into<input name="address" value="' . e($i['address']) . '" placeholder="0x…" spellcheck="false"></label><label class="f">Etherscan API key<input type="password" name="key" autocomplete="new-password" placeholder="' . ($own ? 'Saved. Type a new one to replace it' : ($s->hasKey() ? 'Uses the first wallet\'s key. Type one to give this wallet its own' : 'Free from your Etherscan account, under API Keys')) . '"></label>'
         . ($own ? '<label class="small muted"><input type="checkbox" name="forget" value="1"> ' . ($extra ? 'Delete this key and use the first wallet\'s' : 'Delete the saved key' . ($many ? '. Wallets without their own key use it too' : '')) . '</label>' : '') . '<p class="small muted">The key stays on ' . ($app->backup->on() ? 'the server' : 'this computer') . '. It\'s never shown again and isn\'t in your backups.' . ($i['address'] !== '' ? ' Changing the address starts over with a new first look.' : '') . '</p><div class="row"><button class="btn' . ($s->ready() ? '' : ' primary') . '">Save</button></div></form>' . ($extra ? '<div class="row" style="justify-content:space-between"><p class="small muted">Removing it stops the syncing. Payments already in your list stay there.</p>' . act('stake-remove', 'Remove wallet', 'btn danger', ['w' => (string)$s->slot()], 'data-confirm="Click again to remove"') . '</div>' : '') . '</div></section>';
+    return $h;
+}
+
+/** Everything found in your own wallets that you haven't explained yet. */
+function view_activity(App $app): string
+{
+    if ($app->demo) return '<section class="card"><h2>New transactions</h2><p class="muted">Switch to your own data to use this.</p></section>';
+    $a = $app->activity(); $w = $a->watched(); $s = $a->state(); $h = ''; $ask = $a->items('ask');
+    $list = function (array $m, string $sign) { $o = []; foreach ($m as $c => $q) $o[] = $sign . amount($q, (string)$c); return implode(', ', $o); };
+    $what = function (array $x) use ($a, $list) { $s = $a->sums($x); return implode(', ', array_filter([$list($s['in'], '+'), $list($s['out'], '−'), $s['in'] || $s['out'] ? '' : $list($s['inside'], '')])) ?: 'No coins moved'; };
+    $day = function (array $x) { return Engine::ukDay(gmdate('Y-m-d\TH:i:s\Z', $x['at'])); };
+    $link = function (array $x) { return '<a href="https://etherscan.io/tx/' . e($x['hash']) . '" target="_blank" rel="noopener noreferrer">Etherscan</a>'; };
+    if ($w) {
+        $all = ''; $sure = 0;
+        foreach ($ask as $x) if ($x['suggest'] !== null) { $all .= '<input type="hidden" name="s[' . e($x['hash']) . ']" value="' . e($x['suggest']) . '">'; $sure++; }
+        $h .= '<section class="card"><div class="card-head"><h2>New transactions</h2><div class="row">' . ($sure > 1 ? '<form method="post" action="index.php" class="inline">' . csrf() . '<input type="hidden" name="do" value="act-all">' . $all . '<button class="btn" data-confirm="Click again to save ' . $sure . '">Save all ' . $sure . ' suggested answers</button></form>' : '') . act('act-check', 'Check now', 'btn primary') . '</div></div>'
+            . '<p class="small muted">' . ($s['at'] ? 'Last checked ' . ago((int)$s['at']) . '. ' : '') . 'Checked every 6 hours. A new transaction shows up about 20 minutes after it happens.' . (!empty($s['late']) ? ' ' . plural((int)$s['late'], 'transaction is', 'transactions are') . ' still being checked.' : '') . '</p>' . ($s['error'] ? '<p class="bad small" role="alert">' . e($s['error']) . '</p>' : '')
+            . ($ask ? '' : '<p style="margin-top:12px">' . ($s['at'] ? 'Nothing is waiting for you.' : 'Press Check now for a first look.') . '</p>') . '</section>';
+    }
+    foreach ($ask as $x) {
+        $m = $a->sums($x); $d = $day($x); $c = $a->choices($x); $p = $app->priceOn('ETH', $d); $i = isset($c['withdraw']) ? $a->interest($x) : null;
+        $h .= '<section class="card"><div class="card-head"><h2>' . $what($x) . '</h2><span class="small muted">' . dmy($d) . ' · ' . $link($x) . '</span></div><div class="stack" style="grid-template-columns:minmax(0,1fr)"><p>' . e((string)$x['why']) . '</p>'
+            . ($m['fee'] > 0 ? '<p class="small muted">Network fee: ' . qty($m['fee']) . ' ETH' . ($p === null ? '' : ' (' . ($m['fee'] * $p < 0.01 ? 'under 1p' : gbp($m['fee'] * $p)) . ')') . '. It\'s recorded with your answer.</p>' : '')
+            . (isset($c['deposit']) && in_array($x['suggest'], [null, 'deposit'], true) && array_diff(array_keys($m['out']), Engine::POUND_COINS) ? '<p class="small muted"><span class="warnmark">!</span>HMRC can treat paying a coin into DeFi as selling it. This records it as still yours, so check with an accountant if the coin has gained a lot.</p>' : '')
+            . '<form method="post" action="index.php" class="row">' . csrf() . '<input type="hidden" name="do" value="act-answer"><input type="hidden" name="hash" value="' . e($x['hash']) . '">' . select('answer', ($x['suggest'] === null ? ['' => 'What was it?'] : []) + $c, $x['suggest'] ?? '', 'aria-label="What was it?" style="max-width:100%" required')
+            . (isset($c['withdraw']) ? '<label class="row small">Interest in it, if taken out of DeFi<input name="interest" inputmode="decimal" autocomplete="off" style="width:130px" value="' . ($i === null ? '' : e(rtrim(rtrim(sprintf('%.8F', $i), '0'), '.'))) . '"></label>' : '') . '<button class="btn primary">Save</button>' . ($x['suggest'] === null ? '' : '<span class="small muted">Suggested: ' . e(Activity::ANSWERS[$x['suggest']]) . '</span>') . '</form></div></section>';
+    }
+    $h .= '<section class="card"><div class="card-head"><h2>Wallets to watch</h2></div><div class="stack"><p class="muted">New coins in and out of these Ethereum wallets are turned into questions. Nothing is added to your list until you answer.</p>';
+    if ($w) {
+        $h .= '<div class="tw"><table><tbody>';
+        foreach ($w as $k => $v) $h .= '<tr><td><b>' . e($v['name']) . '</b><div class="small muted">' . e(short((string)$k)) . ', from ' . dmy($v['since']) . '</div></td><td class="n">' . act('act-stop', 'Stop watching', 'link', ['address' => $k], 'data-confirm="Click again to stop"') . '</td></tr>';
+        $h .= '</tbody></table></div>';
+    }
+    $first = Activity::firstDay(App::today());
+    foreach ($app->wallets() as $v) if (($k = $v->info()['address']) !== '' && !isset($w[$k])) $h .= '<div>' . act('act-watch', 'Watch ' . e($v->name()) . ' (' . e(short($k)) . ')', 'btn', ['address' => $k, 'name' => $v->name(), 'since' => $first]) . '</div>';
+    $h .= '<details><summary>Watch another wallet</summary><form method="post" action="index.php" class="stack" style="margin-top:12px" autocomplete="off">' . csrf() . '<input type="hidden" name="do" value="act-watch"><label class="f">Ethereum address<input name="address" placeholder="0x…" spellcheck="false" required></label><div class="grid pairs"><label class="f">Name<input name="name" placeholder="Ethereum wallet" maxlength="40"></label><label class="f">Look from<input type="date" name="since" value="' . $first . '" required></label></div><div class="row"><button class="btn">Add wallet</button></div></form></details>' . ($a->hasKey() ? '' : '<p class="small"><span class="warnmark">!</span>This needs an Etherscan API key. Add it on the <a href="' . e(url(['page' => 'wallet'])) . '">Staking wallet page</a>.</p>') . '</div></section>';
+    if ($spam = $a->items('spam')) {
+        $h .= '<section class="card"><details><summary>' . plural(count($spam), 'transaction', 'transactions') . ' set aside as probable spam</summary><p class="small muted" style="margin:10px 0">Don\'t visit any site named in a token. These are left out unless you ask for one.</p><div class="tw"><table><tbody>';
+        foreach (array_slice($spam, 0, 100) as $x) { $n = implode(', ', array_unique(array_map(function ($m) { return preg_replace('/[^\x20-\x7e]/', '?', $m['sym']); }, $x['data']['moves']))); $h .= '<tr><td class="nw">' . dmy($day($x)) . '</td><td>' . e(clip($n, 40)) . '<div class="small muted">' . e((string)$x['why']) . '</div></td><td class="n">' . act('act-again', 'Ask me about it', 'link', ['hash' => $x['hash']]) . '</td></tr>'; }
+        $h .= '</tbody></table></div></details></section>';
+    }
+    if ($done = array_filter($a->items('done'), function ($x) { return $x['answer'] !== 'skip'; })) {
+        $h .= '<section class="card"><details><summary>' . plural(count($done), 'answer', 'answers') . ' so far</summary><div class="tw" style="margin-top:10px"><table><tbody>';
+        foreach (array_slice($done, 0, 200) as $x) $h .= '<tr><td class="nw">' . dmy($day($x)) . '</td><td>' . $what($x) . '<div class="small muted">' . e(Activity::ANSWERS[$x['answer']] ?? (string)$x['why']) . '</div></td><td class="n small">' . $link($x) . ' · ' . act('act-again', 'Change', 'link', ['hash' => $x['hash']], 'data-confirm="Click again to take it back"') . '</td></tr>';
+        $h .= '</tbody></table></div></details></section>';
+    }
     return $h;
 }
 

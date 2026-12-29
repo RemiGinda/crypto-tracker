@@ -38,7 +38,9 @@ class App
     private $staking = null;
     /** @return Staking[] every staking wallet by its number */
     public function wallets(): array { return $this->staking ?: ($this->staking = Staking::all($this->store)); }
-    private function forgetWallets(): void { foreach ($this->wallets() as $s) $s->forget(); }
+    private $activity = null;
+    public function activity(): Activity { return $this->activity ?: ($this->activity = new Activity($this->store)); }
+    private function forgetWallets(): void { foreach ($this->wallets() as $s) $s->forget(); $this->activity()->forget(); }
     public function reportedYears(): array { return $this->demo ? [] : $this->store->reportedYears(); }
     public function band(): string { return $this->store->get('band', 'higher'); }
 
@@ -78,6 +80,7 @@ class App
             case 'import': $body = view_import($this); break;
             case 'wallet': $body = view_wallet($this); break;
             case 'staking': $body = view_staking($this); break;
+            case 'activity': $body = view_activity($this); break;
             case 'settings': $body = view_settings($this, $_GET); break;
             default: $page = 'overview'; $body = view_overview($this);
         }
@@ -106,6 +109,7 @@ class App
                 $this->go(['page' => 'tax', 'year' => $y]); return;
             case 'save-tx': $this->saveTx($str); return;
             case 'stake-save': case 'stake-sync': case 'stake-accept': case 'stake-decide': case 'stake-remove': $this->stake($do, $str); return;
+            case 'act-watch': case 'act-stop': case 'act-check': case 'act-answer': case 'act-all': case 'act-again': $this->act($do, $str); return;
             case 'delete':
                 if ($t = $this->store->tx($str('id'))) { $_SESSION['undo'] = $t; $this->store->run('DELETE FROM txs WHERE id = ?', [$t['id']]); $this->changed(); $this->flash('Transaction deleted.', true); }
                 $this->go(['page' => 'transactions']); return;
@@ -177,6 +181,38 @@ class App
         if ($n === null || !$s->decide($str('id'), (float)$n, $str('sender') === '1')) $this->flash('Type how much of it was income, up to the amount that arrived.');
         else { if ($n > 0 && $s->info()['auto']) $this->changed(); $_SESSION['auto'] = true; $this->flash('Saved.'); }
         $this->go($back);
+    }
+
+    /** New transactions in the wallets you watch: which wallets, a look now, and your answers. */
+    private function act(string $do, callable $str): void
+    {
+        $a = $this->activity(); $msg = 'Saved.'; $back = ['page' => 'activity'];
+        if ($do === 'act-watch') {
+            $day = $str('since') ?: Activity::firstDay(self::today());
+            $msg = !$a->watch($str('address'), $str('name'), $day) ? 'That isn\'t an Ethereum address, or it\'s already here. Nothing was added.' : ($a->hasKey() ? 'Added. Press Check now to look for transactions.' : 'Added. It needs an Etherscan API key, from the Staking wallet page.');
+        } elseif ($do === 'act-stop') { $a->stop($str('address')); $msg = 'No longer watched. What you\'ve already added stays in your list.'; }
+        elseif ($do === 'act-check') {
+            session_write_close(); // so other pages aren't held up meanwhile
+            try { $n = $a->sync(); $msg = $n ? plural($n, 'transaction is', 'transactions are') . ' waiting for your answer.' : 'Checked. Nothing new.'; } catch (StakingError $e) { $msg = $e->getMessage(); }
+            session_start();
+        } elseif ($do === 'act-again') { if ($a->again($str('hash'))) { $this->changed(); $msg = 'Back in the questions. Anything it had added was taken out.'; } else $msg = 'That one is no longer here.'; }
+        else {
+            $n = 0; $bad = 0;
+            if ($do === 'act-all') {
+                // Keep a copy of the records as they were, the same way Restore does.
+                if (file_put_contents($this->store->dir . '/before-activity-' . gmdate('Ymd-His') . '.json', json_encode($this->store->backup())) === false) { $this->flash('Could not save a backup first, so nothing was added.'); $this->go($back); return; }
+                // Only what was on the page, and only while the suggestion is still the same.
+                $was = is_array($_POST['s'] ?? null) ? $_POST['s'] : [];
+                foreach (array_reverse($a->items('ask')) as $x) if ($x['suggest'] !== null && ($was[$x['hash']] ?? null) === $x['suggest']) { $r = $a->answer($x['hash'], $x['suggest']); if ($r === null) $bad++; else $n += $r; }
+            } else {
+                $i = $str('interest') === '' ? null : Importers::num($str('interest'));
+                $r = $str('interest') !== '' && $i === null ? null : $a->answer($str('hash'), $str('answer'), $i);
+                if ($r === null) $bad = 1; else $n = $r;
+            }
+            if ($n) { $this->changed(); $_SESSION['auto'] = true; }
+            $msg = ($bad ? ($do === 'act-all' ? plural($bad, 'answer', 'answers') . ' couldn\'t be saved. ' : 'That answer couldn\'t be saved. For something taken out of DeFi, type how much of it was interest, 0 for none. ') : 'Saved. ') . ($n ? 'Added ' . plural($n, 'row', 'rows') . ' to your list.' : ($bad ? '' : 'Nothing was added to your list.'));
+        }
+        $this->flash(trim($msg)); $this->go($back);
     }
 
     private function saveTx(callable $str): void
