@@ -27,7 +27,7 @@ function page(string $page, string $body, ?App $app = null): string
             if ($page === 'overview' && $app->txs && $changed > $backup && time() - $backup > ($server ? 1 : 7) * 86400) $end = '<div class="notice"><span>' . ($server ? 'You have changes that aren\'t in a downloaded backup yet. If the server is lost, so are its own backups.' : 'You have changes that aren\'t backed up.') . '</span>' . act('backup', 'Download backup') . '</div>';
             // Live prices are fetched on every page (see tick in app.js). This is the slower check for missing past prices.
             $stale = $app->r['holdings'] && time() - $app->store->get('historyAt', 0) > 600;
-            if ($page !== 'import' && $page !== 'edit' && ($stale || !empty($_SESSION['auto']))) { $auto = ' data-auto="history"'; unset($_SESSION['auto']); }
+            if ($page !== 'import' && $page !== 'edit' && ($stale || !empty($_SESSION['auto']))) { $auto = ' data-auto="history' . ($page === 'overview' ? ',days' : '') . '"'; unset($_SESSION['auto']); }
             $auto .= ' data-live' . ($page === 'overview' ? '="page"' : '');
         }
     }
@@ -101,16 +101,17 @@ function view_attention(App $app): string
     return '<section class="card"><div class="card-head"><h2><span class="warnmark" aria-hidden="true">!</span>Needs a look before you trust the numbers</h2></div><ul class="todo">' . $h . '</ul></section>';
 }
 
+/** Value, cost and money in or out for every day. app.js draws the part that's picked on the strip underneath. */
 function view_chart(App $app, Currency $m): string
 {
     $now = App::today(); $tls = $app->r['timeline'];
     if (!$tls) return '';
     $first = min(array_map(function ($t) { return $t[0]['day']; }, $tls)); $span = (int)round((strtotime($now) - strtotime($first)) / 86400);
     if ($span < 14) return '';
-    $step = max(1, (int)ceil($span / 220)); $pts = $gaps = []; $held = $priced = 0; $at = array_fill_keys(array_keys($tls), -1);
+    $V = $C = $F = $U = $gaps = []; $held = $priced = 0; $at = array_fill_keys(array_keys($tls), -1); $flows = $app->flows();
     $peak = array_map(function ($t) { return max(array_column($t, 'qty')); }, $tls);
-    for ($off = $span % $step; $off <= $span; $off += $step) {
-        $d = Engine::addDays($first, $off); $v = $c = 0.0;
+    for ($off = 0; $off <= $span; $off++) {
+        $d = Engine::addDays($first, $off); $v = $c = $u = 0.0;
         foreach ($tls as $a => $t) {
             while (isset($t[$at[$a] + 1]) && $t[$at[$a] + 1]['day'] <= $d) $at[$a]++;
             $s = $at[$a] >= 0 ? $t[$at[$a]] : null;
@@ -119,14 +120,25 @@ function view_chart(App $app, Currency $m): string
             // Rounding dust left after selling everything is worth nothing, so don't report it as missing.
             if ($p === null && $s['qty'] < $peak[$a] * 1e-6) continue;
             $held++;
-            if ($p === null) { $gaps[$a] = 1; continue; }
+            if ($p === null) { $gaps[$a] = 1; $u += $s['cost']; continue; }
             $priced++; $v += $p * $s['qty']; $c += $s['cost'];
         }
-        $pts[] = [$d, round($v * $m->rate, 2), round($c * $m->rate, 2)];
+        $V[] = round($v * $m->rate, 2); $C[] = round($c * $m->rate, 2);
+        if (isset($flows[$d])) $F[] = [$off, round($flows[$d] * $m->rate, 2)];
+        // Coins without a price that day are counted at cost in the performance figure, so a gap doesn't look like a loss.
+        if ($u > 0) $U[] = [$off, round($u * $m->rate, 2)];
     }
     $head = '<section class="card"><div class="card-head"><h2>Value over time</h2>';
     if (!$held || $priced / $held < 0.5) return $head . '<button class="btn" data-sync="chart">Load price history</button></div><p class="muted">Draws your portfolio\'s value against what you paid. It needs daily prices for each coin, so it takes a little while the first time.</p></section>';
-    return $head . '<div class="legend"><span>Value</span><span class="c">What you paid for it</span></div></div><div class="chart" id="chart" data-ccy="' . $m->code . '" data-points="' . e(json_encode($pts)) . '"></div>'
+    $quick = '';
+    foreach (['1M' => 'Last month', '3M' => 'Last 3 months', '1Y' => 'Last year', 'All' => 'Everything'] as $k => $l) $quick .= "<button type=\"button\" data-span=\"$k\" aria-pressed=\"false\" aria-label=\"$l\" title=\"$l\">$k</button>";
+    $grip = function (string $k, string $l) { return "<div class=\"grip $k\" data-grip=\"$k\" role=\"slider\" tabindex=\"0\" aria-label=\"$l\"><i></i></div>"; };
+    return $head . '<div class="legend"><span>Value</span><span class="c">What you paid for it<em id="off"></em></span></div></div>'
+        . '<div class="period"><div class="spans noprint" role="group" aria-label="Period">' . $quick . '</div><span id="dates" class="muted"></span></div><dl id="perf"></dl>'
+        . '<div class="chart" id="chart" data-ccy="' . $m->code . '" data-days="' . e(json_encode(['from' => $first, 'v' => $V, 'c' => $C, 'f' => $F, 'u' => $U])) . '"></div>'
+        . '<div class="strip noprint" id="strip" role="group" aria-label="Pick a period"><svg preserveAspectRatio="none" aria-hidden="true"></svg><div class="win"></div>' . $grip('a', 'Start of the period') . $grip('b', 'End of the period') . '</div>'
+        . '<p class="small muted noprint striphint">Drag across the strip to zoom in on a period, or drag its handles.</p>'
+        . '<p class="small muted perfnote">Performance is how much the value changed, leaving out money you added or took out. It includes rewards.</p>'
         . ($m->code === 'gbp' ? '' : '<p class="small muted" style="margin-top:10px">Past values are in pounds on the day, all converted at the rate above, so the line shows your coins moving and not the exchange rate.</p>')
         . ($gaps ? '<p class="small muted" style="margin-top:10px">Left out where no price was found: ' . e(implode(', ', array_keys($gaps))) . '. <button class="link" data-sync="chart">Load missing prices</button></p>' : '') . '</section>';
 }

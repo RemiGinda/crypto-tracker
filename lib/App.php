@@ -22,9 +22,27 @@ class App
     /** For the chart only: falls back to prices that never count towards tax. */
     public function chartPriceOn(string $asset, string $day, int $back = 4): ?float
     {
-        $p = $this->priceOn($asset, $day, $back); $s = $this->chartPrices[Prices::idFor($asset, $this->ids) ?? ''] ?? null;
-        for ($i = 0; $p === null && $s && $i <= $back; $i++) $p = $s[$i ? Engine::addDays($day, -$i) : $day] ?? null;
-        return $p;
+        $p = $this->prices[$asset] ?? []; $s = $this->chartPrices[Prices::idFor($asset, $this->ids) ?? ''] ?? [];
+        if ($p || $s) for ($i = 0; $i <= $back; $i++) { $d = $i ? Engine::addDays($day, -$i) : $day; $v = $p[$d] ?? $s[$d] ?? null; if ($v !== null) return $v; }
+        return null;
+    }
+    /** For the chart only: pounds put into coins (plus) or taken out (minus) on each day. Rewards, swaps and losses aren't money in or out, so they count as performance. */
+    public function flows(): array
+    {
+        $out = [];
+        foreach ($this->txs as $t) {
+            if ($t['type'] === 'cash') continue;
+            $day = Engine::ukDay($t['date']); $f = 0.0; $coin = function ($s) use ($t) { return !empty($t[$s . 'Asset']) && !Engine::isFiat($t[$s . 'Asset']) && ($t[$s . 'Qty'] ?? 0) > 0; };
+            $in = $coin('in'); $gone = $coin('out');
+            if ($in !== $gone && in_array($t['type'], ['trade', 'spend', 'gift_in', 'gift_out'], true)) $f += ($in ? 1 : -1) * (float)Engine::valueOf($t, [$this, 'priceOn']);
+            // A fee paid in money is money put in that bought nothing. One paid in a coin already lowers the value.
+            $a = $t['feeAsset'] ?? ''; $q = (float)($t['feeQty'] ?? 0);
+            if (Engine::isFiat($a) && $q > 0) $f += (float)($t['feeGbp'] ?? ($a === 'GBP' ? $q : $q * (float)$this->priceOn($a, $day)));
+            if ($f != 0) $out[$day] = ($out[$day] ?? 0.0) + $f;
+        }
+        // Coins sold without a recorded purchase were never in the chart, so their sale isn't money taken out of it.
+        foreach ($this->r['issues'] as $i) if ($i['kind'] === 'missing-history') $out[$i['day']] = ($out[$i['day']] ?? 0.0) + $i['qty'] * (float)$this->chartPriceOn((string)$i['asset'], $i['day'], 7);
+        return $out;
     }
     /** Many exports write USD for what was really a dollar stablecoin. HMRC taxes those like any other coin. */
     public function usdAsCoin(): bool { return (bool)$this->store->get('usdAsCoin', false); }
@@ -321,6 +339,7 @@ class App
             if ($first) $p->dropProvisional();
             $this->load();
             if ($kind === 'live') $p->live(array_map('strval', array_keys($this->r['holdings'])));
+            elseif ($kind === 'days') $this->recentDays($p);
             elseif ($kind === 'chart') {
                 $now = self::today(); $missing = [];
                 foreach ($this->r['timeline'] as $a => $tl) {
@@ -332,6 +351,7 @@ class App
                     if ($days) { $missing[$a] = $days; $p->history((string)$a, $days, true); }
                 }
                 foreach ($missing as $a => $days) { $msg = "Loading history for {$a}…"; $p->chartHistory((string)$a, $days); }
+                $this->load(); $this->recentDays($p);
             } else {
                 // Ask for the first price that could settle each value, then the next one for whatever is left.
                 for ($round = 0; $round < 3 && $this->r['needs']; $round++) {
@@ -344,8 +364,21 @@ class App
             $out = ['done' => true, 'left' => $kind === 'history' ? count($this->r['needs']) : 0];
             if ($kind === 'live') { $this->load(); $out['ticker'] = view_ticker($this); }
             echo json_encode($out);
-        } catch (Paused $e) { echo json_encode(['done' => false, 'wait' => $e->wait, 'msg' => $msg]); }
-        catch (PriceError $e) { echo json_encode(['done' => true, 'error' => $e->getMessage()]); }
+        } catch (Paused $e) { if ($kind === 'days' && $e->wait) echo json_encode(['done' => true]); else echo json_encode(['done' => false, 'wait' => $e->wait, 'msg' => $msg]); }
+        catch (PriceError $e) { echo json_encode(['done' => true] + ($kind === 'days' ? [] : ['error' => $e->getMessage()])); }
+    }
+    /** The last month's closes for the coins held, so a zoomed chart has a real price for each day. They go with the chart-only prices, never the ones used for tax. */
+    private function recentDays(Prices $p): void
+    {
+        $now = self::today(); $from = Engine::addDays($now, -31);
+        foreach ($this->r['timeline'] as $a => $tl) {
+            $days = []; $held = false; $i = 0;
+            for ($d = $from; $d < $now; $d = Engine::addDays($d, 1)) {
+                while ($i < count($tl) && $tl[$i]['day'] <= $d) $held = $tl[$i++]['qty'] > 0;
+                if ($held && $this->chartPriceOn((string)$a, $d, 0) === null) $days[] = $d;
+            }
+            if ($days) $p->chartHistory((string)$a, $days);
+        }
     }
 
     private function exportTx(): void

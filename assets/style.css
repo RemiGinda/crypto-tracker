@@ -171,3 +171,32 @@ header h1 img{width:32px;height:32px;flex:none}
 @media(min-width:1600px) and (max-width:1629px){header{gap:10px}}
 @media(max-width:400px){header{column-gap:8px}.tools{gap:4px}.tools .eye{width:28px}}
 @media(max-width:374px){header h1{font-size:14px;gap:6px}}
+/* Value over time: the period, its figures, and the strip that picks it. The strip lines up with the plot above it. */
+.period{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;margin-bottom:12px;font-size:13.5px;font-variant-numeric:tabular-nums}
+.spans{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.spans button{background:none;border:0;padding:5px 13px;min-width:44px;color:var(--ink2);cursor:pointer}
+.spans button+button{border-left:1px solid var(--line)}
+.spans button:hover{color:var(--ink)}
+.spans button[aria-pressed=true]{background:var(--line);color:var(--ink);font-weight:600}
+.spans button:focus-visible{outline-offset:-2px}
+#perf{display:grid;grid-template-columns:repeat(4,1fr);gap:10px 18px;margin:0 0 16px;font-variant-numeric:tabular-nums}
+#perf dt{color:var(--ink2);font-size:13px}
+#perf dd{margin:0;font-size:16px;font-weight:600;white-space:nowrap}
+#perf dd small{font-size:13px;font-weight:500;margin-left:3px}
+[data-private] #perf .pv::after{left:0;right:auto}
+.strip{position:relative;height:44px;margin:10px 8px 0 60px;background:var(--bg);border-radius:4px;cursor:crosshair;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.strip svg{display:block;width:100%;height:100%}
+.strip .win{position:absolute;top:0;bottom:0;background:var(--fill);border:solid var(--accent);border-width:1px 0;cursor:grab}
+.strip .win:active{cursor:grabbing}
+.strip .win.all{cursor:crosshair}
+.strip .win::before{content:"";position:absolute;inset:0 calc(-1*var(--spare,0px))}
+.grip{position:absolute;top:0;bottom:0;width:26px;cursor:ew-resize;touch-action:none;outline:0}
+.grip.a{transform:translateX(calc(-100% - var(--spare,0px)))}
+.grip.b{transform:translateX(var(--spare,0px))}
+.grip i{position:absolute;top:0;bottom:0;width:10px;background:var(--accent);display:grid;place-items:center}
+.grip.a i{right:0;border-radius:4px 0 0 4px}.grip.b i{left:0;border-radius:0 4px 4px 0}
+.grip i::before{content:"";width:2px;height:14px;border-radius:1px;background:#fff}
+.grip:focus-visible i{outline:2px solid var(--ink);outline-offset:2px}
+.striphint{margin:8px 8px 0 60px}.perfnote{margin-top:10px}
+@media(max-width:600px){#perf{grid-template-columns:1fr 1fr}#perf dd{font-size:15px}.spans button{padding:8px 13px}.striphint{margin-left:0}}
+.legend em{font-style:normal}
