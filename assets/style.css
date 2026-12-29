@@ -11,7 +11,7 @@ nav{display:flex;gap:4px;flex:1;flex-wrap:wrap}
 nav button{background:none;border:0;padding:7px 12px;border-radius:7px;color:var(--ink2);cursor:pointer}
 nav button:hover{color:var(--ink);background:var(--raised)}
 nav button[aria-current=page]{color:var(--ink);background:var(--raised);font-weight:600}
-.tools{display:flex;gap:8px;align-items:center}
+.tools{display:flex;gap:12px;align-items:center}
 main{max-width:1160px;margin:0 auto;padding:28px 28px 80px;display:grid;gap:20px}
 main>*{min-width:0}
 .btn{background:var(--raised);border:1px solid var(--line);padding:7px 14px;border-radius:8px;cursor:pointer;white-space:nowrap}
@@ -116,7 +116,7 @@ header h1{display:flex;align-items:center;gap:10px}
 header h1 img{width:32px;height:32px;flex:none}
 @media(min-width:821px) and (max-width:1000px){header{gap:12px}nav{gap:2px}nav a{padding:7px 8px}}
 @media(min-width:821px) and (max-width:960px){nav{order:3;flex-basis:100%}.tools{margin-left:auto}}
-@media(max-width:400px){header h1{gap:8px;font-size:15px}header h1 img{width:26px;height:26px}header .btn{padding-left:9px;padding-right:9px}}
+@media(max-width:400px){header h1{gap:8px;font-size:15px}header h1 img{width:26px;height:26px}}
 /* Live prices in the header */
 .ticker{display:flex;gap:28px;align-items:center;flex:1 1 auto;padding-left:16px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .coins{display:flex;gap:14px 36px;align-items:center;min-width:0}
@@ -160,16 +160,24 @@ header h1 img{width:32px;height:32px;flex:none}
 [data-private] td:not(.n) .pv::after{left:0;right:0;text-align:center}
 [data-private] :is(.n,dd) .pv::after{left:auto;right:0}
 [data-private] .pvi:not(:focus):not(:placeholder-shown){-webkit-text-security:disc}
-.eye{position:relative;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;color:var(--ink2);cursor:pointer}
-.eye:hover{color:var(--ink);background:var(--raised)}
-.eye::before{content:"";position:absolute;inset:-6px}
+:is(.eye,.ico){position:relative;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;color:var(--ink2);cursor:pointer}
+:is(.eye,.ico):hover{color:var(--ink);background:var(--raised)}
+:is(.eye,.ico)::before{content:"";position:absolute;inset:-6px}
 .eye .shut,[data-private] .eye .open{display:none}
 [data-private] .eye .shut{display:block}
 [data-private] .eye{color:var(--accent-ink)}
 .kpis .l form{vertical-align:middle;margin:-7px 0 -5px 8px}
-.tools form:has(.eye){margin:0 -6px}
+.ico .ok,.ico[data-state=ok] .go{display:none}
+.ico[data-state=ok] .ok{display:block}
+.ico[data-state=ok]{color:var(--good)}
+.ico[data-state=bad]{color:var(--bad)}
+.ico[data-state=bad]::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 0 2px var(--bg)}
+.ico[data-state=busy]{color:var(--accent-ink);cursor:default}
+.ico[data-state=busy] .go{animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.ico[data-state=busy] .go{animation:fade 2s ease-in-out infinite alternate}@keyframes fade{to{opacity:.35}}}
 @media(min-width:1600px) and (max-width:1629px){header{gap:10px}}
-@media(max-width:400px){header{column-gap:8px}.tools{gap:4px}.tools .eye{width:28px}}
+@media(max-width:400px){header{column-gap:8px}}
 @media(max-width:374px){header h1{font-size:14px;gap:6px}}
 /* Value over time: the period, its figures, and the strip that picks it. The strip lines up with the plot above it. */
 .period{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;margin-bottom:12px;font-size:13.5px;font-variant-numeric:tabular-nums}

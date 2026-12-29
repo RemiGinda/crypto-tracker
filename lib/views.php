@@ -1,13 +1,33 @@
 <?php
 const PAGES = ['overview' => 'Overview', 'transactions' => 'Transactions', 'staking' => 'Staking rewards', 'tax' => 'Tax', 'import' => 'Import', 'settings' => 'Settings'];
 
+/** One line icon, drawn in the button's own colour. */
+function icon(string $class, string $shapes): string
+{
+    return '<svg class="' . $class . '" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $shapes . '</svg>';
+}
+
 /** The private mode switch. The page always holds the figures, and html[data-private] in style.css hides them, so nothing masked can reach a form or the records. */
 function eye(App $app, bool $reveal = false): string
 {
     $on = !$reveal && $app->store->get('private', false);
-    $svg = '<svg class="%s" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">%s</svg>';
-    return act('private', sprintf($svg, 'open', '<path d="M2 12c2.6-4.4 6-6.6 10-6.6s7.4 2.2 10 6.6c-2.6 4.4-6 6.6-10 6.6S4.6 16.4 2 12z"/><circle cx="12" cy="12" r="3"/>') . sprintf($svg, 'shut', '<path d="M2 9c2.6 4.4 6 6.6 10 6.6S19.4 13.4 22 9M4.9 12.7l-2.4 2.8M9.3 15.2l-1 3.8M14.7 15.2l1 3.8M19.1 12.7l2.4 2.8"/>'),
+    return act('private', icon('open', '<path d="M2 12c2.6-4.4 6-6.6 10-6.6s7.4 2.2 10 6.6c-2.6 4.4-6 6.6-10 6.6S4.6 16.4 2 12z"/><circle cx="12" cy="12" r="3"/>') . icon('shut', '<path d="M2 9c2.6 4.4 6 6.6 10 6.6S19.4 13.4 22 9M4.9 12.7l-2.4 2.8M9.3 15.2l-1 3.8M14.7 15.2l1 3.8M19.1 12.7l2.4 2.8"/>'),
         'eye', ['on' => $on ? '0' : '1', 'back' => http_build_query(array_filter($_GET, 'is_string'))], 'aria-label="Private mode, hides amounts" aria-pressed="' . ($on ? 'true' : 'false') . '" title="' . ($on ? 'Show amounts' : 'Hide amounts') . '"');
+}
+
+/** Update prices. While it runs, when it's done and when it fails, app.js changes the icon and the tooltip. */
+function prices_button(): string
+{
+    return '<button class="ico" id="prices" data-sync="history,live,chart" aria-label="Update prices" title="Update prices">'
+        . icon('go', '<path d="M20 11a8 8 0 0 0-14.3-4L3.5 9.5M3.5 4.5v5h5M4 13a8 8 0 0 0 14.3 4l2.2-2.5M20.5 19.5v-5h-5"/>') . icon('ok', '<path d="M4.5 12.5l5 5L19.5 7"/>') . '</button>';
+}
+
+/** The theme switch shows what a press gives: a sun in the dark theme, a moon in the light one. */
+function theme_button(string $theme): string
+{
+    $to = $theme === 'dark' ? 'light' : 'dark';
+    $svg = $to === 'light' ? icon('sun', '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>') : icon('moon', '<path d="M20.5 14.2A8.6 8.6 0 0 1 9.8 3.5a8.6 8.6 0 1 0 10.7 10.7z"/>');
+    return act('theme', $svg, 'ico', ['back' => http_build_query(array_filter($_GET, 'is_string'))], "aria-label=\"Switch to $to theme\" title=\"Switch to $to theme\"");
 }
 
 /** $reveal shows this one page in full even in private mode, after the visitor asked for it. */
@@ -18,7 +38,7 @@ function page(string $page, string $body, ?App $app = null, bool $reveal = false
     if ($app) {
         foreach (PAGES as $k => $l) $nav .= '<a href="' . e($k === 'overview' ? 'index.php' : url(['page' => $k])) . '"' . ($k === $page || (($page === 'edit' || $page === 'activity') && $k === 'transactions') || ($page === 'wallet' && $k === 'staking') || ($page === 'report' && $k === 'tax') ? ' aria-current="page"' : '') . ">$l</a>";
         // On the overview the eye is beside the portfolio value, except when there isn't one yet.
-        $tools = ($page === 'overview' ? '' : eye($app, $reveal)) . '<button class="btn" id="prices" data-sync="history,live,chart">Update prices</button>' . act('theme', $theme === 'dark' ? 'Light' : 'Dark', 'btn', ['back' => http_build_query(array_filter($_GET, 'is_string'))], 'aria-label="Switch to ' . ($theme === 'dark' ? 'light' : 'dark') . ' theme"');
+        $tools = ($page === 'overview' ? '' : eye($app, $reveal)) . prices_button() . theme_button($theme);
         if ($app->demo) $top = '<div class="notice"><span><b>Sample data.</b> These transactions and prices are made up. Nothing here is saved.</span>' . act('undemo', 'Use my own data') . '</div>';
         else {
             $changed = $app->store->get('changedAt', 0); $backup = $app->store->get('backupAt', 0);
