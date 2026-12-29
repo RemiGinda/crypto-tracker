@@ -47,6 +47,26 @@
   });
   document.addEventListener('change', e => { if ('submit' in e.target.dataset) e.target.form.submit(); });
 
+  // ---- private mode: the eye hides figures at once, then the choice is saved
+  let redraw = () => {};
+  const root = document.documentElement, isPrivate = () => root.hasAttribute('data-private');
+  const setPrivate = on => {
+    root.toggleAttribute('data-private', on);
+    document.querySelectorAll('.eye').forEach(b => { b.setAttribute('aria-pressed', on); b.title = on ? 'Show amounts' : 'Hide amounts'; b.form.elements.on.value = on ? '0' : '1'; });
+    redraw();
+  };
+  // Other open tabs follow, and so does a page the browser kept for the Back button.
+  const tell = () => { if ($('.eye')) try { localStorage.setItem('private', isPrivate() ? '1' : '0'); } catch { /* storage is off */ } };
+  let keeping = Promise.resolve();
+  document.addEventListener('submit', e => {
+    if (!e.target.querySelector('.eye')) return;
+    e.preventDefault(); const on = !isPrivate(); setPrivate(on); tell();
+    const mine = keeping = keeping.then(() => fetch('index.php', { method: 'POST', credentials: 'same-origin', keepalive: true, body: new URLSearchParams({ do: 'private', on: on ? '1' : '0', js: '1', csrf: body.dataset.csrf }) })).then(r => r.status === 204, () => false);
+    mine.then(ok => { if (!ok && mine === keeping) toast(`Private mode is ${on ? 'on' : 'off'} here, but that couldn't be saved. Reload the page and try again.`); });
+  });
+  addEventListener('storage', e => { if (e.key === 'private' && e.newValue) setPrivate(e.newValue === '1'); });
+  addEventListener('pageshow', e => { if (!e.persisted) return; try { const s = localStorage.getItem('private'); if (s) setPrivate(s === '1'); } catch { /* storage is off */ } });
+
   // ---- live prices: fetched each time a page opens, then put in place without a reload
   const setCcy = c => { $('.ticker').dataset.ccy = c; document.querySelectorAll('.ccy button').forEach(b => b.setAttribute('aria-pressed', b.dataset.ccy === c)); };
   // New prices keep the keyboard focus if it was on the switch, and the currency picked on this page if keep is given.
@@ -77,7 +97,8 @@
       const d = new DOMParser().parseFromString(await r.text(), 'text/html'), t = d.querySelector('.ticker'), m = d.querySelector('main');
       if (n !== asked) return true;
       if (!t || !m) return false;
-      putTicker(t.outerHTML); $('main').replaceWith(m); chart(); return true;
+      const eye = document.activeElement.closest('main .eye');
+      putTicker(t.outerHTML); $('main').replaceWith(m); chart(); setPrivate(isPrivate()); if (eye && $('main .eye')) $('main .eye').focus(); return true;
     } catch { return false; }
   }
   async function tick(tries) {
@@ -126,7 +147,7 @@
   }
 
   // ---- chart
-  let redraw = () => {}, rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => redraw(), 150); });
+  let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => redraw(), 150); });
   function chart() {
     const el = $('#chart'); redraw = () => {}; if (!el) return;
     const pts = JSON.parse(el.dataset.points).map(p => ({ d: p[0], v: p[1], c: p[2] })), n = pts.length, H = 260, T = 12, B = 26, X0 = 60, R = 8, ccy = el.dataset.ccy;
@@ -137,7 +158,7 @@
       x = i => X0 + (W - R - X0) * i / (n - 1); y = v => T + (H - T - B) * (1 - v / top);
       const path = k => pts.map((p, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(p[k]).toFixed(1)).join('');
       let g = '';
-      for (let v = 0; v <= top * 1.0001; v += step) g += `<line x1="${X0}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${X0 - 8}" y="${y(v) + 4}" text-anchor="end">${sign(v >= 1e6 ? +(v / 1e6).toFixed(2) + 'M' : v >= 1000 ? +(v / 1000).toFixed(1) + 'k' : +v.toFixed(2), ccy)}</text>`;
+      for (let v = 0; v <= top * 1.0001; v += step) g += `<line x1="${X0}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${X0 - 8}" y="${y(v) + 4}" text-anchor="end">${isPrivate() ? '•••' : sign(v >= 1e6 ? +(v / 1e6).toFixed(2) + 'M' : v >= 1000 ? +(v / 1000).toFixed(1) + 'k' : +v.toFixed(2), ccy)}</text>`;
       for (let k = 0; k < ticks; k++) { const i = Math.round((n - 1) * k / (ticks - 1)); g += `<text x="${x(i)}" y="${H - 5}" text-anchor="${k === 0 ? 'start' : k === ticks - 1 ? 'end' : 'middle'}">${new Date(pts[i].d).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' })}</text>`; }
       el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Portfolio value over time against cost">${g}<path d="${path('v')}L${x(n - 1)} ${y(0)}L${x(0)} ${y(0)}Z" fill="var(--fill)"/><path d="${path('c')}" fill="none" stroke="var(--ink3)" stroke-width="2" stroke-dasharray="5 5"/><path d="${path('v')}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/><line id="cross" y1="${T}" y2="${H - B}" stroke="var(--ink3)" visibility="hidden"/><circle id="dot" r="4.5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2" visibility="hidden"/></svg><div class="tip"></div>`;
     };
@@ -148,9 +169,9 @@
       hover(true);
       const b = el.getBoundingClientRect(), k = W / b.width, i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - b.left) * k - X0) / (W - R - X0) * (n - 1)))), p = pts[i], tip = el.querySelector('.tip'), px = x(i) / k;
       $('#cross').setAttribute('x1', x(i)); $('#cross').setAttribute('x2', x(i)); $('#dot').setAttribute('cx', x(i)); $('#dot').setAttribute('cy', y(p.v));
-      tip.innerHTML = `<b>${new Date(p.d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</b><br>Value ${money(p.v, ccy)}<br>Paid ${money(p.c, ccy)}`;
+      tip.innerHTML = `<b>${new Date(p.d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</b>` + (isPrivate() ? '' : `<br>Value ${money(p.v, ccy)}<br>Paid ${money(p.c, ccy)}`);
       tip.style.left = (px > b.width / 2 ? px - tip.offsetWidth - 12 : px + 12) + 'px'; tip.style.top = '10px';
     });
   }
-  chart();
+  chart(); tell();
 })();

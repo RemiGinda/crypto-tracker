@@ -30,6 +30,19 @@ function pct(?float $n): string { return $n === null || !is_finite($n) ? '–' :
 function tone(?float $n): string { return $n > 0.004 ? 'good' : ($n < -0.004 ? 'bad' : ''); }
 function dmy(string $day): string { return gmdate('j M Y', strtotime($day . ' 12:00:00 UTC')); }
 function amount($q, $a): string { return $a ? ($a === 'GBP' ? gbp($q) : qty($q) . ' ' . e($a)) : ''; }
+/** Marks a figure that private mode hides. For what's shown on a page only, never for form values or downloads. */
+function pv(string $html): string { return $html === '' ? '' : '<span class="pv"><span>' . $html . '</span></span>'; }
+function pgbp(?float $n, int $dp = 2): string { return pv(gbp($n, $dp)); }
+function psigned(float $n): string { return pv(signed($n)); }
+function pqty(?float $n): string { return pv(qty($n)); }
+function pamount($q, $a): string { return $a ? ($a === 'GBP' ? pgbp($q) : pqty($q) . ' ' . e($a)) : ''; }
+/** Escapes free text, such as a note, and marks every number in it. */
+function hush(string $s): string
+{
+    $p = preg_split('/([£$€]?\d[\d.,]*)/u', $s, -1, PREG_SPLIT_DELIM_CAPTURE); if ($p === false) return pv(e($s));
+    foreach ($p as $i => $x) $p[$i] = $i % 2 ? pv(e($x)) : e($x);
+    return implode('', $p);
+}
 function plural(int $n, string $one, string $many): string { return $n . ' ' . ($n === 1 ? $one : $many); }
 function clip(string $s, int $n): string { return preg_match('/^.{0,' . $n . '}/us', $s, $m) ? $m[0] : ''; }
 function url(array $q): string { return 'index.php?' . http_build_query($q); }

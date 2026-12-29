@@ -97,6 +97,7 @@ class App
         if ($do === 'sync') { $this->sync($str('kind'), $str('first') === '1'); return; }
         if ($do === 'demo' || $do === 'undemo') { $_SESSION['demo'] = $do === 'demo'; $this->go(); return; }
         if ($do === 'theme') { $this->store->set('theme', $this->store->get('theme', 'dark') === 'dark' ? 'light' : 'dark'); parse_str($str('back'), $q); $this->go($q); return; }
+        if ($do === 'private') { $this->store->set('private', $str('on') === '1'); if ($str('js') === '1') { http_response_code(204); return; } parse_str($str('back'), $q); $this->go($q); return; }
         if ($do === 'ccy') { if (isset(Currency::ALL[$str('ccy')])) $this->store->set('headerCcy', $str('ccy')); http_response_code(204); return; }
         if ($do === 'band') { $this->store->set('band', $str('band') === 'basic' ? 'basic' : 'higher'); $this->go(['page' => 'tax', 'year' => $str('year')]); return; }
         if ($do === 'usd') { $this->store->set('usdAsCoin', $str('usd') === 'coin'); $_SESSION['auto'] = true; $this->go(['page' => 'settings']); return; }

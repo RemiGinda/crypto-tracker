@@ -225,19 +225,19 @@ function view_cryptocom(array $r, array $p): string
 {
     $line = function (array $t, string $first) {
         $v = $t['valueGbp'] ?? null; if ($v === null) foreach (['in', 'out'] as $d) if (($t[$d . 'Asset'] ?? '') === 'GBP') $v = $t[$d . 'Qty'];
-        return "<tr>$first<td class=\"nw\">" . dmy(Engine::ukDay($t['date'])) . '</td><td>' . TYPES[$t['type']] . '<div class="small muted">' . e(clip($t['note'], 70)) . '</div></td><td class="n">' . amount($t['outQty'] ?? null, $t['outAsset'] ?? null) . '</td><td class="n">' . amount($t['inQty'] ?? null, $t['inAsset'] ?? null) . '</td><td class="n">' . ($v === null || in_array($t['type'], ['transfer', 'cashback'], true) ? '' : gbp($v)) . '</td>';
+        return "<tr>$first<td class=\"nw\">" . dmy(Engine::ukDay($t['date'])) . '</td><td>' . TYPES[$t['type']] . '<div class="small muted">' . hush(clip($t['note'], 70)) . '</div></td><td class="n">' . pamount($t['outQty'] ?? null, $t['outAsset'] ?? null) . '</td><td class="n">' . pamount($t['inQty'] ?? null, $t['inAsset'] ?? null) . '</td><td class="n">' . ($v === null || in_array($t['type'], ['transfer', 'cashback'], true) ? '' : pgbp($v)) . '</td>';
     };
     $list = function (array $rows, string $title, bool $open) {
         if (!$rows) return '';
         $h = '<details' . ($open ? ' open' : '') . '><summary>' . $title . '</summary><div class="scroll" style="margin-top:10px"><table><tbody>';
-        foreach (array_slice($rows, 0, 1000) as $s) $h .= '<tr><td class="small" style="min-width:220px">' . e($s['reason']) . '</td><td class="small muted">' . e(clip($s['row'], 220)) . '</td></tr>';
+        foreach (array_slice($rows, 0, 1000) as $s) $h .= '<tr><td class="small" style="min-width:220px">' . hush($s['reason']) . '</td><td class="small muted">' . hush(clip($s['row'], 220)) . '</td></tr>';
         return $h . '</tbody></table></div>' . (count($rows) > 1000 ? '<p class="small muted">Showing the first 1,000.</p>' : '') . '</details>';
     };
     $n = count($r['txs']); $c = count($r['check']); $shown = array_slice($r['check'], 0, 400); $cols = '<th>Date</th><th>Type</th><th class="n">Out</th><th class="n">In</th><th class="n">Value</th>';
     $h = '<section class="card"><div class="card-head"><h2>' . plural($n, 'new transaction', 'new transactions') . ' from ' . e($r['source']) . '</h2><span class="small muted">' . e($p['name']) . '</span></div><div class="stack"><p class="muted">Nothing is saved until you press Import.' . ($r['until'] && $r['source'] === 'Coinbase' ? ' Your records already hold Coinbase trades up to ' . dmy(Engine::ukDay($r['until'])) . '. Older rows without a match are shown but not added.' : ($r['until'] ? ' Your records already cover Crypto.com up to ' . dmy(Engine::ukDay($r['until'])) . ', so only later rows are added.' : '')) . '</p>';
     if ($r['kinds']) {
         $h .= '<form method="post" action="index.php" class="stack">' . csrf() . '<input type="hidden" name="do" value="cdc-kinds"><p>' . (in_array('', array_column($r['kinds'], 'as'), true) ? '<span class="warnmark">!</span><b>This file uses transaction kinds the tracker doesn\'t know.</b> <span class="muted">Say what they are. Your choice is remembered when you import.</span>' : '<span class="muted">Transaction kinds you\'ve explained. Change them here if one is wrong.</span>') . '</p><div class="tw"><table><tbody>';
-        foreach ($r['kinds'] as $k => $x) $h .= '<tr><td><b>' . e($k) . '</b><div class="small muted">' . plural($x['n'], 'row', 'rows') . ', for example: ' . e(clip($x['eg'], 90)) . '</div></td><td class="n">' . select('kind[' . e($k) . ']', CryptoCom::CHOICES, $x['as'], 'aria-label="What ' . e($k) . ' means"') . '</td></tr>';
+        foreach ($r['kinds'] as $k => $x) $h .= '<tr><td><b>' . e($k) . '</b><div class="small muted">' . plural($x['n'], 'row', 'rows') . ', for example: ' . hush(clip($x['eg'], 90)) . '</div></td><td class="n">' . select('kind[' . e($k) . ']', CryptoCom::CHOICES, $x['as'], 'aria-label="What ' . e($k) . ' means"') . '</td></tr>';
         $h .= '</tbody></table></div><div><button class="btn">Apply</button></div></form>';
     }
     $h .= '<form method="post" action="index.php" id="cdc" class="stack">' . csrf() . '<input type="hidden" name="do" value="commit">';
@@ -249,12 +249,12 @@ function view_cryptocom(array $r, array $p): string
     }
     if ($c) {
         $h .= '<div><h3 style="font-size:15px"><span class="warnmark">!</span>' . plural($c, 'row needs', 'rows need') . ' your say</h3><p class="small muted">These are left out unless you tick them.' . ($c > 400 ? ' Showing the first 400. Import the file again for the rest.' : '') . '</p></div><div class="scroll"><table><thead><tr><th>Add</th>' . $cols . '<th>Why</th></tr></thead><tbody>';
-        foreach ($shown as $x) $h .= $line($x['tx'], '<td><input type="checkbox" name="pick[]" value="' . e($x['tx']['id']) . '" aria-label="Add this one"></td>') . '<td class="small" style="min-width:200px">' . e($x['reason']) . '</td></tr>';
+        foreach ($shown as $x) $h .= $line($x['tx'], '<td><input type="checkbox" name="pick[]" value="' . e($x['tx']['id']) . '" aria-label="Add this one"></td>') . '<td class="small" style="min-width:200px">' . hush($x['reason']) . '</td></tr>';
         $h .= '</tbody></table></div>';
     }
     if (!empty($r['earned'])) {
         $h .= '<div><h3 style="font-size:15px">Interest on cash</h3><p class="small muted">Not added, because it isn\'t crypto and doesn\'t affect capital gains. It normally counts as savings interest for income tax.</p></div><dl class="sum" style="max-width:420px">';
-        foreach ($r['earned'] as $y => $by) foreach ($by as $a => $x) $h .= '<dt>' . Engine::taxYearLabel($y) . '</dt><dd>' . amount($x, $a) . '</dd>';
+        foreach ($r['earned'] as $y => $by) foreach ($by as $a => $x) $h .= '<dt>' . Engine::taxYearLabel($y) . '</dt><dd>' . pamount($x, $a) . '</dd>';
         $h .= '</dl>';
     }
     if (array_filter($r['txs'], function ($t) { return $t['type'] === 'transfer'; })) $h .= '<p class="small muted">Deposits and withdrawals are treated as moves between your own wallets. If any were payments or gifts, change their type afterwards.</p>';

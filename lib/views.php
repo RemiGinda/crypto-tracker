@@ -1,13 +1,23 @@
 <?php
 const PAGES = ['overview' => 'Overview', 'transactions' => 'Transactions', 'staking' => 'Staking rewards', 'tax' => 'Tax', 'import' => 'Import', 'settings' => 'Settings'];
 
+/** The private mode switch. The page always holds the figures, and html[data-private] in style.css hides them, so nothing masked can reach a form or the records. */
+function eye(App $app): string
+{
+    $on = (bool)$app->store->get('private', false);
+    $svg = '<svg class="%s" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">%s</svg>';
+    return act('private', sprintf($svg, 'open', '<path d="M2 12c2.6-4.4 6-6.6 10-6.6s7.4 2.2 10 6.6c-2.6 4.4-6 6.6-10 6.6S4.6 16.4 2 12z"/><circle cx="12" cy="12" r="3"/>') . sprintf($svg, 'shut', '<path d="M2 9c2.6 4.4 6 6.6 10 6.6S19.4 13.4 22 9M4.9 12.7l-2.4 2.8M9.3 15.2l-1 3.8M14.7 15.2l1 3.8M19.1 12.7l2.4 2.8"/>'),
+        'eye', ['on' => $on ? '0' : '1', 'back' => http_build_query(array_filter($_GET, 'is_string'))], 'aria-label="Private mode, hides amounts" aria-pressed="' . ($on ? 'true' : 'false') . '" title="' . ($on ? 'Show amounts' : 'Hide amounts') . '"');
+}
+
 function page(string $page, string $body, ?App $app = null): string
 {
     $theme = $app ? $app->store->get('theme', 'dark') : 'dark';
     $nav = $tools = $top = $end = ''; $auto = '';
     if ($app) {
         foreach (PAGES as $k => $l) $nav .= '<a href="' . e($k === 'overview' ? 'index.php' : url(['page' => $k])) . '"' . ($k === $page || (($page === 'edit' || $page === 'activity') && $k === 'transactions') || ($page === 'wallet' && $k === 'staking') ? ' aria-current="page"' : '') . ">$l</a>";
-        $tools = '<button class="btn" id="prices" data-sync="history,live,chart">Update prices</button>' . act('theme', $theme === 'dark' ? 'Light' : 'Dark', 'btn', ['back' => http_build_query(array_filter($_GET, 'is_string'))], 'aria-label="Switch to ' . ($theme === 'dark' ? 'light' : 'dark') . ' theme"');
+        // On the overview the eye is beside the portfolio value, except when there isn't one yet.
+        $tools = ($page === 'overview' ? '' : eye($app)) . '<button class="btn" id="prices" data-sync="history,live,chart">Update prices</button>' . act('theme', $theme === 'dark' ? 'Light' : 'Dark', 'btn', ['back' => http_build_query(array_filter($_GET, 'is_string'))], 'aria-label="Switch to ' . ($theme === 'dark' ? 'light' : 'dark') . ' theme"');
         if ($app->demo) $top = '<div class="notice"><span><b>Sample data.</b> These transactions and prices are made up. Nothing here is saved.</span>' . act('undemo', 'Use my own data') . '</div>';
         else {
             $changed = $app->store->get('changedAt', 0); $backup = $app->store->get('backupAt', 0);
@@ -25,7 +35,7 @@ function page(string $page, string $body, ?App $app = null): string
     $toast = $flash ? '<span>' . e($flash['msg']) . '</span>' . ($flash['undo'] ? act('undo', 'Undo', 'link') : '') : '';
     $v = max(@filemtime(dirname(__DIR__) . '/assets/app.js'), @filemtime(dirname(__DIR__) . '/assets/style.css'));
     $icon = 'assets/icon.svg?v=' . @filemtime(dirname(__DIR__) . '/assets/icon.svg');
-    return '<!DOCTYPE html><html lang="en-GB" data-theme="' . $theme . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . e(PAGES[$page] ?? ($page === 'wallet' ? 'Staking wallet' : ($page === 'activity' ? 'New transactions' : 'Portfolio'))) . ' · Crypto Tracker</title>'
+    return '<!DOCTYPE html><html lang="en-GB" data-theme="' . $theme . '"' . ($app && $app->store->get('private', false) ? ' data-private' : '') . '><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . e(PAGES[$page] ?? ($page === 'wallet' ? 'Staking wallet' : ($page === 'activity' ? 'New transactions' : 'Portfolio'))) . ' · Crypto Tracker</title>'
         . '<link rel="icon" type="image/svg+xml" href="' . $icon . '"><link rel="stylesheet" href="assets/style.css?v=' . $v . '"><script src="assets/app.js?v=' . $v . '" defer></script></head>'
         . '<body data-csrf="' . e($_SESSION['csrf'] ?? '') . '"' . $auto . '><header><h1><img src="' . $icon . '" alt="">Crypto Tracker</h1><nav aria-label="Sections">' . $nav . '</nav>' . ($app ? view_ticker($app) : '') . '<div class="tools">' . $tools . '</div></header>'
         . "<main>$top$body$end</main>" . '<div id="toast" role="status"' . ($toast ? ' class="on"' : '') . ">$toast</div></body></html>";
@@ -71,7 +81,7 @@ function view_attention(App $app): string
     // Shortfalls accepted as they are, saved as "coin|day" => amount. If the amount changes, the warning comes back.
     $accepted = $app->store->get('acceptedShortfalls', []);
     foreach ($app->r['issues'] as $i) if (abs(($accepted[$i['asset'] . '|' . $i['day']] ?? 0) - $i['qty']) > 1e-6) $by[$i['asset']][] = $i;
-    foreach ($by as $a => $l) $li[] = ['<b>' . e($a) . ': sold more than you\'ve recorded buying.</b> ' . qty(array_sum(array_column($l, 'qty'))) . ' ' . e($a) . ' is counted at zero cost, so the gain is probably too high. A wallet or exchange is likely missing.', 'issue:' . $a, ''];
+    foreach ($by as $a => $l) $li[] = ['<b>' . e($a) . ': sold more than you\'ve recorded buying.</b> ' . pqty(array_sum(array_column($l, 'qty'))) . ' ' . e($a) . ' is counted at zero cost, so the gain is probably too high. A wallet or exchange is likely missing.', 'issue:' . $a, ''];
     if ($n = count($app->r['needs'])) $li[] = ['<b>' . plural($n, 'value is', 'values are') . ' missing a price</b> and counted as £0 until filled in.', 'needs', '<button class="link" data-sync="history">Look up</button>'];
     if ($n = count($app->r['transferIssues'])) $li[] = ['<b>' . plural($n, 'transfer has', 'transfers have') . ' no matching other side.</b> Check these were moves between your own wallets, not payments or gifts.', 'transfers', ''];
     if (!$app->demo) foreach ($app->wallets() as $w) {
@@ -146,7 +156,7 @@ function view_top(array $rows, float $total, Currency $m): string
         $share = $r['value'] / $total * 100; $pc = $share < 0.1 ? '&lt;0.1%' : number_format($share, 1) . '%'; $c = $r['asset'] === null || $i > 4 ? 'cx' : 'c' . ($i + 1);
         $name = $r['asset'] === null ? 'Others' : e($r['asset']);
         $bar .= '<i class="' . $c . '" style="flex-grow:' . sprintf('%.4F', $share) . '" title="' . $name . ' ' . $pc . '"></i>';
-        $list .= '<tr><td><span class="who"><i class="dot ' . $c . '"></i>' . ($r['asset'] === null ? '<span class="muted" title="' . e($r['names']) . '">Others</span>' : coin_icon($r['asset']) . '<b>' . $name . '</b>') . '</span></td><td class="n ' . tone($r['ch']) . '">' . pct($r['ch']) . '</td><td class="n">' . $m->money($r['value']) . '</td><td class="n"><b>' . $pc . '</b></td></tr>';
+        $list .= '<tr><td><span class="who"><i class="dot ' . $c . '"></i>' . ($r['asset'] === null ? '<span class="muted" title="' . e($r['names']) . '">Others</span>' : coin_icon($r['asset']) . '<b>' . $name . '</b>') . '</span></td><td class="n ' . tone($r['ch']) . '">' . pct($r['ch']) . '</td><td class="n">' . pv($m->money($r['value'])) . '</td><td class="n"><b>' . $pc . '</b></td></tr>';
     }
     return '<section class="card top"><div class="card-head"><h2>Top holdings</h2></div><div class="split" aria-hidden="true">' . $bar . '</div>'
         . '<table><thead><tr><th>Coin</th><th class="n">24h</th><th class="n">Value</th><th class="n">Share</th></tr></thead><tbody>' . $list . '</tbody></table></section>';
@@ -164,22 +174,22 @@ function view_overview(App $app): string
     usort($rows, function ($a, $b) { return ($b['value'] ?? -1) <=> ($a['value'] ?? -1); });
     $y = Engine::taxYear(App::today()); $s = Engine::yearSummary($app->r, $y, $app->band()); $un = $total - $cost;
     $when = $app->liveAt ? 'Prices from ' . (new DateTime('@' . $app->liveAt))->setTimezone(new DateTimeZone('Europe/London'))->format('j M, H:i') : 'Prices not loaded yet';
-    $h = '<section class="kpis"><div><div class="l">Portfolio value</div><div class="v">' . ($rows && count($none) === count($rows) ? '–' : $m->money($total)) . "</div><div class=\"s\">$when</div></div>"
-        . '<div><div class="l">Unrealised gain</div><div class="v ' . tone($un) . '">' . $m->signed($un) . '</div><div class="s">' . ($cost ? pct($un / $cost * 100) . ' on ' . $m->money($cost, 0) . ' cost' : '') . '</div></div>'
-        . '<div><div class="l">Realised in ' . Engine::taxYearLabel($y) . '</div><div class="v ' . tone($s['net']) . '">' . signed($s['net']) . '</div><div class="s">' . plural($s['count'], 'disposal', 'disposals') . ($m->code === 'gbp' ? '' : ', in pounds for tax') . '</div></div>'
-        . '<div><div class="l">Tax-free allowance left</div><div class="v">' . gbp($s['allowanceLeft'], 0) . '</div><div class="s">of ' . gbp($s['aea'], 0) . ', resets 6 April</div></div></section>'
+    $h = '<section class="kpis"><div><div class="l">Portfolio value' . eye($app) . '</div><div class="v">' . ($rows && count($none) === count($rows) ? '–' : pv($m->money($total))) . "</div><div class=\"s\">$when</div></div>"
+        . '<div><div class="l">Unrealised gain</div><div class="v ' . tone($un) . '">' . pv($m->signed($un)) . '</div><div class="s keep">' . ($cost ? pv(pct($un / $cost * 100) . ' on ' . $m->money($cost, 0) . ' cost') : '') . '</div></div>'
+        . '<div><div class="l">Realised in ' . Engine::taxYearLabel($y) . '</div><div class="v ' . tone($s['net']) . '">' . psigned($s['net']) . '</div><div class="s">' . plural($s['count'], 'disposal', 'disposals') . ($m->code === 'gbp' ? '' : ', in pounds for tax') . '</div></div>'
+        . '<div><div class="l">Tax-free allowance left</div><div class="v">' . pgbp($s['allowanceLeft'], 0) . '</div><div class="s">of ' . gbp($s['aea'], 0) . ', resets 6 April</div></div></section>'
         . view_rate($app, $m) . view_attention($app) . view_chart($app, $m) . view_top($rows, $total, $m) . '<section class="card"><div class="card-head"><h2>Holdings</h2>' . ($none && $app->liveAt ? '<a href="' . e(url(['page' => 'settings'])) . '">No price for ' . e(implode(', ', $none)) . '. Choose the right coin</a>' : '') . '</div>';
     if (!$rows) $h .= '<p class="muted">You don\'t hold any coins right now.</p>';
     else {
         $h .= '<div class="tw"><table><thead><tr><th>Coin</th><th class="n">Amount</th><th class="n">Price</th><th class="n">24h</th><th class="n">Average cost</th><th class="n">Value</th><th class="n">Gain</th><th class="n">Share</th></tr></thead><tbody>';
         foreach ($rows as $r) {
             $gain = $r['value'] === null ? null : $r['value'] - $r['cost']; $share = $r['value'] !== null && $total ? $r['value'] / $total * 100 : null;
-            $h .= '<tr><td><b>' . e($r['asset']) . '</b></td><td class="n">' . qty($r['qty']) . '</td><td class="n">' . $m->price($r['price']) . '</td><td class="n ' . tone($r['ch']) . '">' . pct($r['ch']) . '</td><td class="n">' . $m->price($r['cost'] / $r['qty']) . '</td><td class="n">' . $m->money($r['value']) . '</td><td class="n ' . tone($gain) . '">'
-                . ($gain === null ? '–' : $m->signed($gain) . '<div class="small">' . ($r['cost'] ? pct($gain / $r['cost'] * 100) : '') . '</div>') . '</td><td class="n">' . ($share === null ? '–' : '<div class="share"><span class="track"><i style="width:' . sprintf('%.1F', max(2, $share)) . '%"></i></span><span>' . number_format($share, 1) . '%</span></div>') . '</td></tr>';
+            $h .= '<tr><td><b>' . e($r['asset']) . '</b></td><td class="n">' . pqty($r['qty']) . '</td><td class="n">' . $m->price($r['price']) . '</td><td class="n ' . tone($r['ch']) . '">' . pct($r['ch']) . '</td><td class="n">' . $m->price($r['cost'] / $r['qty']) . '</td><td class="n">' . pv($m->money($r['value'])) . '</td><td class="n ' . tone($gain) . '">'
+                . ($gain === null ? '–' : pv($m->signed($gain)) . '<div class="small">' . ($r['cost'] ? pv(pct($gain / $r['cost'] * 100)) : '') . '</div>') . '</td><td class="n">' . ($share === null ? '–' : '<div class="share"><span class="track"><i style="width:' . sprintf('%.1F', max(2, $share)) . '%"></i></span><span>' . number_format($share, 1) . '%</span></div>') . '</td></tr>';
         }
         $h .= '</tbody></table></div>';
     }
-    foreach ($app->r['unclaimed'] as $u) $h .= '<p class="small muted" style="margin-top:12px">Left out: ' . qty($u['qty']) . ' ' . e($u['asset']) . ' you lost, which cost ' . gbp($u['cost']) . '. No tax loss is counted until you claim it.</p>';
+    foreach ($app->r['unclaimed'] as $u) $h .= '<p class="small muted" style="margin-top:12px">Left out: ' . pqty($u['qty']) . ' ' . e($u['asset']) . ' you lost, which cost ' . pgbp($u['cost']) . '. No tax loss is counted until you claim it.</p>';
     return $h . '</section><p class="foot">Price data by <a href="https://www.coingecko.com" target="_blank" rel="noopener noreferrer">CoinGecko</a>. Past daily prices from Coinbase Exchange, with <a href="https://defillama.com" target="_blank" rel="noopener noreferrer">DefiLlama</a> filling gaps in the chart.</p>';
 }
 
@@ -200,8 +210,8 @@ function view_transactions(App $app, array $g): string
     $h .= '<div class="tw"><table><thead><tr><th>Date</th><th>Type</th><th class="n">Out</th><th class="n">In</th><th class="n">Fee</th><th class="n">Value</th><th>Wallet</th><th></th></tr></thead><tbody>';
     foreach (array_slice($list, 0, $n) as $t) {
         $v = Engine::valueOf($t, [$app, 'priceOn']); $note = $t['note'] ?? '';
-        $h .= '<tr><td class="nw">' . dmy(Engine::ukDay($t['date'])) . '</td><td>' . (TYPES[$t['type']] ?? '') . ($note !== '' ? '<div class="small muted">' . e(clip($note, 70)) . '</div>' : '') . '</td><td class="n">' . amount($t['outQty'] ?? null, $t['outAsset'] ?? null) . '</td><td class="n">' . amount($t['inQty'] ?? null, $t['inAsset'] ?? null) . '</td><td class="n">' . amount($t['feeQty'] ?? null, $t['feeAsset'] ?? null) . '</td><td class="n">'
-            . (isset($need[$t['id']]) ? '<span class="warnmark">!</span>No price' : ($t['type'] === 'transfer' || $v === null ? '' : gbp($v))) . '</td><td>' . e($t['wallet'] ?? '') . '</td><td class="n"><a href="' . e(url(['page' => 'edit', 'id' => $t['id']])) . '">Edit</a></td></tr>';
+        $h .= '<tr><td class="nw">' . dmy(Engine::ukDay($t['date'])) . '</td><td>' . (TYPES[$t['type']] ?? '') . ($note !== '' ? '<div class="small muted">' . hush(clip($note, 70)) . '</div>' : '') . '</td><td class="n">' . pamount($t['outQty'] ?? null, $t['outAsset'] ?? null) . '</td><td class="n">' . pamount($t['inQty'] ?? null, $t['inAsset'] ?? null) . '</td><td class="n">' . pamount($t['feeQty'] ?? null, $t['feeAsset'] ?? null) . '</td><td class="n">'
+            . (isset($need[$t['id']]) ? '<span class="warnmark">!</span>No price' : ($t['type'] === 'transfer' || $v === null ? '' : pgbp($v))) . '</td><td>' . e($t['wallet'] ?? '') . '</td><td class="n"><a href="' . e(url(['page' => 'edit', 'id' => $t['id']])) . '">Edit</a></td></tr>';
     }
     $h .= '</tbody></table></div>';
     if (count($list) > $n) $h .= '<p style="margin-top:14px"><a class="btn" href="' . e(url(array_filter(['page' => 'transactions', 'q' => $q, 'type' => $type, 'look' => $look, 'n' => $n + 200]))) . '">Show more</a></p>';
@@ -218,6 +228,7 @@ function view_edit(App $app, array $g): string
     if ($form && ($form['post']['id'] ?? '') === $id) $t = $form['post'] + ['reviewed' => null];
     $f = function ($k, $l, $x = '') use ($t) {
         $v = $t[$k] ?? ''; if (is_float($v)) $v = rtrim(rtrim(sprintf('%.12F', $v), '0'), '.');
+        $x .= in_array($k, ['outQty', 'inQty', 'feeQty', 'valueGbp', 'feeGbp'], true) || ($k === 'note' && preg_match('/\d/', $v)) ? ' class="pvi"' : '';
         return "<label class=\"f\">$l<input name=\"$k\" value=\"" . e($k === 'date' ? substr($v, 0, 16) : $v) . "\" $x></label>";
     };
     $num = 'inputmode="decimal" autocomplete="off"'; $ph = ' placeholder="Looked up for you"';
@@ -237,8 +248,8 @@ function view_report(App $app, array $s, bool $current): string
     $label = Engine::taxYearLabel($s['year']); $far = $current ? ' so far' : ''; $over = $near = [];
     // A year just under a limit (within 10%) still deserves a second look.
     foreach ([['Gains before losses', $s['gains'], $s['aea'], 'allowance'], ['Total sales', $s['proceeds'], $s['reportLimit'], 'sales limit, which applies if you file Self Assessment']] as [$name, $v, $max, $what]) {
-        if ($v > $max) $over[] = "<li><span>$name" . ($far ?: '') . ': <b>' . gbp($v) . '</b>, over the ' . gbp($max, 0) . " $what.</span></li>";
-        elseif ($v > $max * 0.9) $near[] = "<li><span>$name" . ($far ?: '') . ': <b>' . gbp($v) . '</b>, only ' . gbp($max - $v) . ' under the ' . gbp($max, 0) . " $what.</span></li>";
+        if ($v > $max) $over[] = "<li><span>$name" . ($far ?: '') . ': <b>' . pgbp($v) . '</b>, over the ' . gbp($max, 0) . " $what.</span></li>";
+        elseif ($v > $max * 0.9) $near[] = "<li><span>$name" . ($far ?: '') . ': <b>' . pgbp($v) . '</b>, only ' . pgbp($max - $v) . ' under the ' . gbp($max, 0) . " $what.</span></li>";
     }
     $notes = array_column($app->txs, 'note', 'id');
     $est = count(array_filter($s['disposals'], function ($d) use ($notes) { foreach ($d['txIds'] as $id) if (stripos((string)($notes[$id] ?? ''), 'estimated') !== false) return true; return false; }));
@@ -246,11 +257,11 @@ function view_report(App $app, array $s, bool $current): string
         return '<section class="report"><div class="row"><span>' . $label . ' is marked as reported to HMRC.</span>' . act('unreported', 'Undo', 'link noprint', ['year' => $s['year']]) . '</div>'
             . ($est ? '<p class="small muted">Part of these figures is estimated: ' . $est . ' of the ' . plural($s['count'], 'disposal', 'disposals') . ', marked in the transaction notes.</p>' : '') . '</section>';
     }
-    if ($s['mustReport']) { $title = "Check this year: you probably need to report $label"; $text = $s['taxable'] > 0 ? 'There is probably tax to pay too, about ' . gbp($s['tax']) . $far . '.' : 'There is probably no tax to pay' . $far . ', but HMRC can still want the year reported.'; }
+    if ($s['mustReport']) { $title = "Check this year: you probably need to report $label"; $text = $s['taxable'] > 0 ? 'There is probably tax to pay too, about ' . pgbp($s['tax']) . $far . '.' : 'There is probably no tax to pay' . $far . ', but HMRC can still want the year reported.'; }
     elseif ($near) { $title = "Check this year: $label is close to a reporting limit"; $text = 'Probably nothing to report' . $far . ', but a small correction could change that.'; }
-    else { $title = "Probably nothing to report for $label$far"; $text = 'Gains before losses are ' . gbp($s['gains']) . ' (limit ' . gbp($s['aea'], 0) . ') and total sales are ' . gbp($s['proceeds']) . ' (limit ' . gbp($s['reportLimit'], 0) . ').'; }
+    else { $title = "Probably nothing to report for $label$far"; $text = 'Gains before losses are ' . pgbp($s['gains']) . ' (limit ' . gbp($s['aea'], 0) . ') and total sales are ' . pgbp($s['proceeds']) . ' (limit ' . gbp($s['reportLimit'], 0) . ').'; }
     $h = '<section class="report' . ($over || $near ? ' check' : '') . "\"><h2>$title</h2><p>$text</p>" . ($over || $near ? '<ul class="todo">' . implode('', $over) . implode('', $near) . '</ul>' : '');
-    if (!$over && $s['net'] < -0.004) $h .= '<p class="small muted">Losses were ' . gbp(-$s['net']) . ' more than gains' . $far . '. They only count against other gains if you claim them with HMRC, by 5 April ' . ($s['year'] + 5) . '.</p>';
+    if (!$over && $s['net'] < -0.004) $h .= '<p class="small muted">Losses were ' . pgbp(-$s['net']) . ' more than gains' . $far . '. They only count against other gains if you claim them with HMRC, by 5 April ' . ($s['year'] + 5) . '.</p>';
     if ($est) $h .= '<p class="small"><b>Part of these figures is estimated.</b> ' . $est . ' of the ' . plural($s['count'], 'disposal', 'disposals') . ' this year ' . ($est === 1 ? 'uses' : 'use') . ' an estimated amount, marked in the transaction notes.</p>';
     if (($over || $near) && !$app->demo) $h .= '<div class="noprint">' . act('reported', 'Mark as reported', 'btn', ['year' => $s['year']]) . '</div>';
     return $h . '</section>';
@@ -269,15 +280,15 @@ function view_tax(App $app, array $g): string
     $h = '<div class="row noprint" style="justify-content:space-between"><div class="row"><form method="get" action="index.php" class="inline"><input type="hidden" name="page" value="tax">' . select('year', $opts, $year, 'aria-label="Tax year" data-submit') . '<noscript><button class="btn">Go</button></noscript></form>'
         . '<form method="post" action="index.php" class="inline">' . csrf() . '<input type="hidden" name="do" value="band"><input type="hidden" name="year" value="' . $year . '">' . select('band', ['basic' => 'Lower rate', 'higher' => 'Higher rate'], $band, 'aria-label="Tax rate" data-submit') . '<noscript><button class="btn">Go</button></noscript></form></div><div class="row"><button class="btn" id="print">Print</button><a class="btn" href="' . e(url(['page' => 'export-tax', 'year' => $year])) . '">Export CSV</a></div></div>' . view_report($app, $s, $year === $now) . view_attention($app)
         . '<div class="two"><section class="card"><div class="card-head"><h2>Capital gains, ' . $label . '</h2></div><dl class="sum"><dt>Number of disposals</dt><dd>' . $s['count'] . '</dd>';
-    foreach (['Disposal proceeds' => 'proceeds', 'Allowable costs' => 'costs', 'Gains' => 'gains', 'Losses' => 'losses'] as $l => $k) $h .= "<dt>$l</dt><dd>" . gbp($s[$k]) . '</dd>';
-    $h .= '<dt class="t">Net</dt><dd class="t ' . tone($s['net']) . '">' . signed($s['net']) . '</dd><dt>Tax-free allowance</dt><dd>' . gbp($s['aea']) . '</dd><dt>Taxable</dt><dd>' . gbp($s['taxable']) . '</dd><dt class="t">Estimated tax at ' . (isset($r['before']) ? $r['before']['rates'][$i] . '% / ' : '') . $r['rates'][$i] . '%</dt><dd class="t">' . gbp($s['tax']) . '</dd></dl><p class="small muted" style="margin-top:14px">'
+    foreach (['Disposal proceeds' => 'proceeds', 'Allowable costs' => 'costs', 'Gains' => 'gains', 'Losses' => 'losses'] as $l => $k) $h .= "<dt>$l</dt><dd>" . pgbp($s[$k]) . '</dd>';
+    $h .= '<dt class="t">Net</dt><dd class="t ' . tone($s['net']) . '">' . psigned($s['net']) . '</dd><dt>Tax-free allowance</dt><dd>' . gbp($s['aea']) . '</dd><dt>Taxable</dt><dd>' . pgbp($s['taxable']) . '</dd><dt class="t">Estimated tax at ' . (isset($r['before']) ? $r['before']['rates'][$i] . '% / ' : '') . $r['rates'][$i] . '%</dt><dd class="t">' . pgbp($s['tax']) . '</dd></dl><p class="small muted" style="margin-top:14px">'
         . 'Leaves out losses from earlier years and gains on anything other than crypto.' . (!empty($r['unconfirmed']) ? ' <b>Rates for this year are not confirmed in this version.</b>' : '') . (isset($r['before']) ? ' Rates rose on 30 October 2024, so gains are split at that date.' : '') . '</p></section><div class="stack"><section class="card noprint"><div class="card-head"><h2>What if I sell?</h2></div>';
     $held = array_map('strval', array_keys($app->r['holdings'])); sort($held);
     $h .= $held ? '<form id="whatif" class="grid"><label class="f">Coin' . select('a', array_combine($held, $held), '') . '</label><label class="f">Amount<input name="q" inputmode="decimal" autocomplete="off" placeholder="0.00"></label><label class="f">Price in GBP<input name="p" inputmode="decimal" autocomplete="off" placeholder="Current price"></label></form><p id="answer" class="small" style="margin-top:14px" aria-live="polite">' . view_whatif($app, ['a' => $held[0]]) . '</p>' : '<p class="muted">Nothing held to sell.</p>';
-    $h .= "</section><section class=\"card\"><div class=\"card-head\"><h2>Income, $label</h2><b>" . gbp($s['income']) . '</b></div><p class="small muted">' . ($inc ? plural($inc, 'reward or other income item', 'rewards and other income') . ', valued on the day received. This is taxed as income, separately from gains.' : 'No staking rewards or other income recorded.') . '</p></section></div></div>';
+    $h .= "</section><section class=\"card\"><div class=\"card-head\"><h2>Income, $label</h2><b>" . pgbp($s['income']) . '</b></div><p class="small muted">' . ($inc ? plural($inc, 'reward or other income item', 'rewards and other income') . ', valued on the day received. This is taxed as income, separately from gains.' : 'No staking rewards or other income recorded.') . '</p></section></div></div>';
     if ($recent) {
         $h .= '<section class="card"><div class="card-head"><h2>30-day rule watch</h2></div><ul class="todo">';
-        foreach ($recent as $d) $h .= '<li><span><b>' . e($d['asset']) . '</b> sold ' . dmy($d['day']) . '. Buying it back up to and including ' . dmy(Engine::addDays($d['day'], 30)) . ' changes this gain or loss.</span><span class="n ' . tone($d['gain']) . '">' . signed($d['gain']) . '</span></li>';
+        foreach ($recent as $d) $h .= '<li><span><b>' . e($d['asset']) . '</b> sold ' . dmy($d['day']) . '. Buying it back up to and including ' . dmy(Engine::addDays($d['day'], 30)) . ' changes this gain or loss.</span><span class="n ' . tone($d['gain']) . '">' . psigned($d['gain']) . '</span></li>';
         $h .= '</ul></section>';
     }
     $h .= '<section class="card"><div class="card-head"><h2>Disposals</h2></div>';
@@ -285,8 +296,8 @@ function view_tax(App $app, array $g): string
     else {
         $h .= '<div class="tw"><table><thead><tr><th>Date</th><th>Coin</th><th class="n">Amount</th><th class="n">Proceeds</th><th class="n">Cost</th><th class="n">Fees</th><th class="n">Gain</th><th>How cost was matched</th></tr></thead><tbody>';
         foreach ($s['disposals'] as $d) {
-            $m = ''; foreach ($d['matches'] as $x) $m .= '<div class="' . ($x['rule'] === 'missing' ? 'bad' : 'muted') . '">' . RULES[$x['rule']] . ': ' . qty($x['qty']) . ($x['rule'] === 'missing' ? '' : ' at ' . gbp($x['cost'])) . ($x['rule'] === '30-day' ? ', ' . dmy($x['date']) : '') . '</div>';
-            $h .= '<tr><td class="nw">' . dmy($d['day']) . '</td><td><b>' . e($d['asset']) . '</b></td><td class="n">' . qty($d['qty']) . '</td><td class="n">' . gbp($d['proceeds']) . '</td><td class="n">' . gbp($d['cost']) . '</td><td class="n">' . gbp($d['fees']) . '</td><td class="n ' . tone($d['gain']) . '">' . signed($d['gain']) . "</td><td class=\"small\">$m</td></tr>";
+            $m = ''; foreach ($d['matches'] as $x) $m .= '<div class="' . ($x['rule'] === 'missing' ? 'bad' : 'muted') . '">' . RULES[$x['rule']] . ': ' . pqty($x['qty']) . ($x['rule'] === 'missing' ? '' : ' at ' . pgbp($x['cost'])) . ($x['rule'] === '30-day' ? ', ' . dmy($x['date']) : '') . '</div>';
+            $h .= '<tr><td class="nw">' . dmy($d['day']) . '</td><td><b>' . e($d['asset']) . '</b></td><td class="n">' . pqty($d['qty']) . '</td><td class="n">' . pgbp($d['proceeds']) . '</td><td class="n">' . pgbp($d['cost']) . '</td><td class="n">' . pgbp($d['fees']) . '</td><td class="n ' . tone($d['gain']) . '">' . psigned($d['gain']) . "</td><td class=\"small\">$m</td></tr>";
         }
         $h .= '</tbody></table></div>';
     }
@@ -298,13 +309,13 @@ function view_whatif(App $app, array $g): string
     $s = function ($k) use ($g) { return is_string($g[$k] ?? null) ? $g[$k] : ''; };
     $a = $s('a'); $h = $app->r['holdings'][$a] ?? null; $q = Importers::num($s('q')); $p = Importers::num($s('p')) ?? $app->live[$a]['gbp'] ?? null;
     if (!$h) return '';
-    if (!$q || $q < 0) return '<span class="muted">You hold ' . qty($h['qty']) . ' ' . e($a) . '. Enter an amount to see the gain and tax.</span>';
+    if (!$q || $q < 0) return '<span class="muted">You hold ' . pqty($h['qty']) . ' ' . e($a) . '. Enter an amount to see the gain and tax.</span>';
     if ($p === null) return '<span class="muted">Enter a price, or update prices first.</span>';
-    if ($q > $h['qty'] * 1.000000001) return '<span class="bad">You only hold ' . qty($h['qty']) . ' ' . e($a) . '.</span>';
+    if ($q > $h['qty'] * 1.000000001) return '<span class="bad">You only hold ' . pqty($h['qty']) . ' ' . e($a) . '.</span>';
     $y = Engine::taxYear(App::today()); $b = $app->band(); $x = Engine::yearSummary($app->r, $y, $b);
     $z = Engine::yearSummary(Engine::compute(array_merge($app->txs, [['id' => 'whatif', 'type' => 'trade', 'date' => gmdate('Y-m-d\TH:i:s\Z'), 'outAsset' => $a, 'outQty' => $q, 'inAsset' => 'GBP', 'inQty' => $p * $q]]), [$app, 'priceOn']), $y, $b);
     $d = $z['net'] - $x['net'];
-    return 'Selling for <b>' . gbp($p * $q) . '</b> makes a ' . ($d < 0 ? 'loss' : 'gain') . ' of <b class="' . tone($d) . '">' . signed($d) . '</b>, adds <b>' . gbp($z['tax'] - $x['tax']) . '</b> of tax and leaves <b>' . gbp($z['allowanceLeft'], 0) . '</b> of this year\'s allowance.';
+    return 'Selling for <b>' . pgbp($p * $q) . '</b> makes a ' . ($d < 0 ? 'loss' : 'gain') . ' of <b class="' . tone($d) . '">' . psigned($d) . '</b>, adds <b>' . pgbp($z['tax'] - $x['tax']) . '</b> of tax and leaves <b>' . pgbp($z['allowanceLeft'], 0) . '</b> of this year\'s allowance.';
 }
 
 function view_import(App $app): string
@@ -319,7 +330,7 @@ function view_import(App $app): string
         $h .= '</div><div class="grid"><label class="f">Dates like 03/04/2025 mean' . select('order', ['dmy' => '3 April', 'mdy' => '4 March'], $p['opts']['order']) . '</label><label class="f">Times are in' . select('zone', ['utc' => 'UTC', 'london' => 'UK local time'], $p['opts']['zone']) . '</label><label class="f">Wallet or exchange name<input name="wallet" value="' . e($p['opts']['wallet']) . '"></label></div><div class="tw"><table><thead><tr>';
         foreach ($hd as $c) $h .= '<th>' . e($c) . '</th>';
         $h .= '</tr></thead><tbody>';
-        foreach (array_slice($p['rows'], $p['h'] + 1, 3) as $r) { $h .= '<tr>'; foreach ($r as $c) $h .= '<td class="small">' . e($c) . '</td>'; $h .= '</tr>'; }
+        foreach (array_slice($p['rows'], $p['h'] + 1, 3) as $r) { $h .= '<tr>'; foreach ($r as $c) $h .= '<td class="small">' . (preg_match('/^[-+£$€\s]*[\d,]*\.?\d+(\s*[A-Za-z]{2,6})?$/u', trim($c)) ? pv(e($c)) : e($c)) . '</td>'; $h .= '</tr>'; }
         return $h . '</tbody></table></div><div class="actions"><button class="btn primary">Preview</button></div></form><div class="under">' . act('cancel-import', 'Cancel') . '</div></section>';
     }
     if ($p['kind'] === 'cryptocom' || $p['kind'] === 'coinbase') return view_cryptocom($app->preview(), $p);
@@ -332,7 +343,7 @@ function view_import(App $app): string
     $h .= '</dl>';
     if ($r['skipped']) {
         $h .= '<details' . ($real ? ' open' : '') . '><summary>' . ($real ? plural(count($real), 'row', 'rows') . ' could not be imported' : plural(count($quiet), 'row', 'rows') . ' left out on purpose') . '</summary><div class="scroll" style="margin-top:10px"><table><tbody>';
-        foreach (array_merge($real, $quiet) as $s) $h .= '<tr><td class="small" style="min-width:220px">' . e($s['reason']) . '</td><td class="small muted">' . e(clip($s['row'], 180)) . '</td></tr>';
+        foreach (array_merge($real, $quiet) as $s) $h .= '<tr><td class="small" style="min-width:220px">' . hush($s['reason']) . '</td><td class="small muted">' . hush(clip($s['row'], 180)) . '</td></tr>';
         $h .= '</tbody></table></div></details>';
     }
     if ($p['kind'] === 'cointracking') $h .= '<form method="post" action="index.php" class="row">' . csrf() . '<input type="hidden" name="do" value="on-top"><label class="f" style="flex:1">CoinTracking counts fees as already inside each amount. List any exchanges where you entered the fee on top instead<input name="onTop" placeholder="Coinbase, Binance" value="' . e($p['opts']['onTop'] ?? '') . '"></label><button class="btn" style="align-self:end">Apply</button></form>';
@@ -369,22 +380,22 @@ function view_staking(App $app): string
         $eth += $q; $gbp += $v ?? 0; $none += $v === null ? 1 : 0; $years[$y] = [($years[$y][0] ?? 0) + 1, ($years[$y][1] ?? 0) + $q, ($years[$y][2] ?? 0) + ($v ?? 0)];
         $w = $of($t); $by[$w][$y] = ($by[$w][$y] ?? 0) + ($v ?? 0); $by[$w]['n'] = ($by[$w]['n'] ?? 0) + 1; $by[$w]['eth'] = ($by[$w]['eth'] ?? 0) + $q; $by[$w]['all'] = ($by[$w]['all'] ?? 0) + ($v ?? 0);
         $what = Staking::KINDS[$p[1] ?? ''] ?? TYPES['income']; $link = isset($p[2]) && ($p[1] === 't' || $p[1] === 'i') ? 'tx/' . $p[2] : (isset($p[2]) && $p[1] === 'b' ? 'block/' . $p[2] : '');
-        $rows .= '<tr><td class="nw">' . dmy($d) . '</td>' . ($many ? '<td class="nw">' . e($w) . '</td>' : '') . '<td>' . e($what) . '</td><td class="n">' . qty($q) . ' ETH</td><td class="n">' . ($v === null ? '<span class="warnmark">!</span>No price' : gbp($v)) . '</td><td class="n">' . gbp($live === null ? null : $q * $live) . '</td><td class="n small">' . ($link !== '' ? '<a href="https://etherscan.io/' . e($link) . '" target="_blank" rel="noopener noreferrer">Etherscan</a> · ' : '') . '<a href="' . e(url(['page' => 'edit', 'id' => $t['id']])) . '">Edit</a></td></tr>';
+        $rows .= '<tr><td class="nw">' . dmy($d) . '</td>' . ($many ? '<td class="nw">' . e($w) . '</td>' : '') . '<td>' . e($what) . '</td><td class="n">' . pqty($q) . ' ETH</td><td class="n">' . ($v === null ? '<span class="warnmark">!</span>No price' : pgbp($v)) . '</td><td class="n">' . pgbp($live === null ? null : $q * $live) . '</td><td class="n small">' . ($link !== '' ? '<a href="https://etherscan.io/' . e($link) . '" target="_blank" rel="noopener noreferrer">Etherscan</a> · ' : '') . '<a href="' . e(url(['page' => 'edit', 'id' => $t['id']])) . '">Edit</a></td></tr>';
     }
     $now = Engine::taxYear(App::today()); $years += [$now => [0, 0.0, 0.0]]; krsort($years);
-    $tile = function ($y) use ($years) { [$n, $q, $v] = $years[$y] ?? [0, 0.0, 0.0]; return '<div><div class="l">Tax year ' . Engine::taxYearLabel($y) . '</div><div class="v">' . gbp($v) . '</div><div class="s">' . qty(round($q, 6)) . ' ETH</div></div>'; };
-    $h .= '<section class="kpis"><div><div class="l">Staking rewards so far</div><div class="v">' . gbp($gbp) . '</div><div class="s">' . qty(round($eth, 6)) . ' ETH, valued on the day each payment arrived</div></div>' . $tile($now) . $tile($now - 1)
-        . '<div><div class="l">Worth now</div><div class="v">' . gbp($live === null ? null : $eth * $live) . '</div><div class="s">all of it, at today\'s price</div></div></section>';
+    $tile = function ($y) use ($years) { [$n, $q, $v] = $years[$y] ?? [0, 0.0, 0.0]; return '<div><div class="l">Tax year ' . Engine::taxYearLabel($y) . '</div><div class="v">' . pgbp($v) . '</div><div class="s">' . pqty(round($q, 6)) . ' ETH</div></div>'; };
+    $h .= '<section class="kpis"><div><div class="l">Staking rewards so far</div><div class="v">' . pgbp($gbp) . '</div><div class="s">' . pqty(round($eth, 6)) . ' ETH, valued on the day each payment arrived</div></div>' . $tile($now) . $tile($now - 1)
+        . '<div><div class="l">Worth now</div><div class="v">' . pgbp($live === null ? null : $eth * $live) . '</div><div class="s">all of it, at today\'s price</div></div></section>';
     if ($many) {
         $h .= '<section class="card"><div class="card-head"><h2>By wallet</h2>' . $wallet . '</div><div class="tw"><table><thead><tr><th>Wallet</th><th class="n">Payments</th><th class="n">ETH</th><th class="n">' . Engine::taxYearLabel($now) . '</th><th class="n">' . Engine::taxYearLabel($now - 1) . '</th><th class="n">All income</th></tr></thead><tbody>';
         foreach ($all as $s) { $x = $s->info(); $k = $s->name(); $by += [$k => []]; $notes[$k] = $x['address'] === '' ? 'No address yet' : short($x['address']) . ', ' . ($x['at'] ? 'synced ' . ago((int)$x['at']) : 'not synced yet'); }
         ksort($by, SORT_NATURAL);
-        foreach ($by as $k => $x) $h .= '<tr><td>' . e($k) . '<div class="small muted">' . e($notes[$k] ?? 'No longer followed') . '</div></td><td class="n">' . ($x['n'] ?? 0) . '</td><td class="n">' . qty(round($x['eth'] ?? 0, 8)) . '</td><td class="n">' . gbp($x[$now] ?? 0) . '</td><td class="n">' . gbp($x[$now - 1] ?? 0) . '</td><td class="n">' . gbp($x['all'] ?? 0) . '</td></tr>';
-        $h .= '<tr><td><b>Total</b></td><td class="n"><b>' . count($list) . '</b></td><td class="n"><b>' . qty(round($eth, 8)) . '</b></td><td class="n"><b>' . gbp($years[$now][2]) . '</b></td><td class="n"><b>' . gbp($years[$now - 1][2] ?? 0) . '</b></td><td class="n"><b>' . gbp($gbp) . '</b></td></tr></tbody></table></div></section>';
+        foreach ($by as $k => $x) $h .= '<tr><td>' . e($k) . '<div class="small muted">' . e($notes[$k] ?? 'No longer followed') . '</div></td><td class="n">' . ($x['n'] ?? 0) . '</td><td class="n">' . pqty(round($x['eth'] ?? 0, 8)) . '</td><td class="n">' . pgbp($x[$now] ?? 0) . '</td><td class="n">' . pgbp($x[$now - 1] ?? 0) . '</td><td class="n">' . pgbp($x['all'] ?? 0) . '</td></tr>';
+        $h .= '<tr><td><b>Total</b></td><td class="n"><b>' . count($list) . '</b></td><td class="n"><b>' . pqty(round($eth, 8)) . '</b></td><td class="n"><b>' . pgbp($years[$now][2]) . '</b></td><td class="n"><b>' . pgbp($years[$now - 1][2] ?? 0) . '</b></td><td class="n"><b>' . pgbp($gbp) . '</b></td></tr></tbody></table></div></section>';
     }
     $h .= '<section class="card"><div class="card-head"><h2>By tax year</h2>' . ($many ? '' : $wallet) . '</div><div class="tw"><table><thead><tr><th>Tax year</th><th class="n">Payments</th><th class="n">ETH</th><th class="n">Income</th></tr></thead><tbody>';
-    foreach ($years as $y => [$n, $q, $v]) $h .= '<tr><td><a href="' . e(url(['page' => 'tax', 'year' => $y])) . '">' . Engine::taxYearLabel($y) . '</a></td><td class="n">' . $n . '</td><td class="n">' . qty(round($q, 8)) . '</td><td class="n">' . gbp($v) . '</td></tr>';
-    $h .= '<tr><td><b>Total</b></td><td class="n"><b>' . count($list) . '</b></td><td class="n"><b>' . qty(round($eth, 8)) . '</b></td><td class="n"><b>' . gbp($gbp) . '</b></td></tr></tbody></table></div>'
+    foreach ($years as $y => [$n, $q, $v]) $h .= '<tr><td><a href="' . e(url(['page' => 'tax', 'year' => $y])) . '">' . Engine::taxYearLabel($y) . '</a></td><td class="n">' . $n . '</td><td class="n">' . pqty(round($q, 8)) . '</td><td class="n">' . pgbp($v) . '</td></tr>';
+    $h .= '<tr><td><b>Total</b></td><td class="n"><b>' . count($list) . '</b></td><td class="n"><b>' . pqty(round($eth, 8)) . '</b></td><td class="n"><b>' . pgbp($gbp) . '</b></td></tr></tbody></table></div>'
         . ($none ? '<p class="small" style="margin-top:12px"><span class="warnmark">!</span>' . plural($none, 'payment has', 'payments have') . ' no price yet and ' . ($none === 1 ? 'counts' : 'count') . ' as £0. <button class="link" data-sync="history">Look up</button></p>' : '')
         . '<p class="small muted" style="margin-top:12px">' . ($many ? 'Only what your validators paid into your wallets. Rewards still inside a validator' : 'Only what your validator paid into your wallet. Rewards still inside the validator') . ' aren\'t counted, and neither are other rewards such as Crypto.com\'s. The Tax page adds those other rewards to its income figure.' . ($i['at'] && !$many ? ' Last synced ' . ago((int)$i['at']) . '.' : '') . '</p></section>';
     return $h . '<section class="card"><div class="card-head"><h2>Every payment</h2></div><div class="tw"><table><thead><tr><th>Date</th>' . ($many ? '<th>Wallet</th>' : '') . '<th>What</th><th class="n">Amount</th><th class="n">Income</th><th class="n">Worth now</th><th></th></tr></thead><tbody>' . $rows . '</tbody></table></div></section>';
@@ -409,7 +420,7 @@ function wallet_part(App $app, Staking $s, bool $many): string
     $day = function ($x) { return Engine::ukDay(gmdate('Y-m-d\TH:i:s\Z', (int)$x['at'])); };
     if ($ask) {
         $h .= '<section class="card"><div class="card-head"><h2><span class="warnmark" aria-hidden="true">!</span>Is this income?' . $at . '</h2></div><p class="muted" style="margin-bottom:12px">These could be ETH you sent in yourself, or your deposit coming back. Neither counts as income.</p><div class="tw"><table><thead><tr><th>Date</th><th>What</th><th class="n">Arrived</th><th>How much was income</th></tr></thead><tbody>';
-        foreach ($ask as $x) $h .= '<tr><td class="nw">' . dmy($day($x)) . '</td><td>' . ($x['kind'] !== 'w' ? 'Payment from ' . e(substr($x['who'], 0, 8) . '…' . substr($x['who'], -6)) : Staking::KINDS[$x['kind']]) . '<div class="small muted">' . e($x['why']) . ' ' . $link($x) . '</div></td><td class="n">' . qty((float)$x['eth']) . ' ETH</td><td><form method="post" action="index.php" class="stack" style="gap:8px">' . csrf() . $slot . '<input type="hidden" name="do" value="stake-decide"><input type="hidden" name="id" value="' . e($x['id']) . '"><div class="row" style="flex-wrap:nowrap"><input name="income" inputmode="decimal" aria-label="ETH that was income" style="width:130px" value="' . e($x['kind'] === 'w' ? qty((float)$x['income']) : '') . '"><button class="btn" name="is" value="yes">Income</button><button class="btn" name="is" value="no">Not income</button></div>'
+        foreach ($ask as $x) $h .= '<tr><td class="nw">' . dmy($day($x)) . '</td><td>' . ($x['kind'] !== 'w' ? 'Payment from ' . e(substr($x['who'], 0, 8) . '…' . substr($x['who'], -6)) : Staking::KINDS[$x['kind']]) . '<div class="small muted">' . hush($x['why']) . ' ' . $link($x) . '</div></td><td class="n">' . pqty((float)$x['eth']) . ' ETH</td><td><form method="post" action="index.php" class="stack" style="gap:8px">' . csrf() . $slot . '<input type="hidden" name="do" value="stake-decide"><input type="hidden" name="id" value="' . e($x['id']) . '"><div class="row" style="flex-wrap:nowrap"><input class="pvi" name="income" inputmode="decimal" aria-label="ETH that was income" style="width:130px" value="' . e($x['kind'] === 'w' ? qty((float)$x['income']) : '') . '"><button class="btn" name="is" value="yes">Income</button><button class="btn" name="is" value="no">Not income</button></div>'
             . ($x['who'] !== '' ? '<label class="small muted"><input type="checkbox" name="sender" value="1"> Same answer for this sender from now on</label>' : '') . '</form></td></tr>';
         $h .= '</tbody></table></div></section>';
     }
@@ -418,11 +429,11 @@ function wallet_part(App $app, Staking $s, bool $many): string
         foreach ($new as $x) { $ids .= '<input type="hidden" name="id[]" value="' . e($x['id']) . '">'; $sum[$x['kind']] = [($sum[$x['kind']][0] ?? 0) + 1, ($sum[$x['kind']][1] ?? 0) + $x['income']]; $years[Engine::taxYear($day($x))] = 1; }
         ksort($years); $was = $app->r['holdings']['ETH']['qty'] ?? 0.0; $now = $after['holdings']['ETH']['qty'] ?? 0.0; $gaps = count($after['needs']) - count($app->r['needs']);
         $h .= '<section class="card"><div class="card-head"><h2>' . plural(count($new), 'payment', 'payments') . ' to add' . $at . '</h2></div><div class="stack"><p class="muted">' . ($many ? 'These aren\'t' : 'Nothing is') . ' in your records yet. This is what adding ' . (count($new) === 1 ? 'it' : 'them') . ' would change.</p><dl class="sum" style="max-width:520px">';
-        foreach ($sum as $k => [$c, $q]) $h .= '<dt>' . Staking::KINDS[$k] . ' × ' . $c . '</dt><dd>' . qty($q) . ' ETH</dd>';
-        $h .= '<dt class="t">ETH you hold, now ' . qty(round($was, 6)) . '</dt><dd class="t">' . qty(round($now, 6)) . '</dd></dl><div class="tw"><table><thead><tr><th>Tax year</th><th class="n">Reward income now</th><th class="n">After</th><th class="n">Net gain now</th><th class="n">After</th></tr></thead><tbody>';
-        foreach (range(min(array_keys($years)), Engine::taxYear(App::today())) as $y) { $a = Engine::yearSummary($app->r, $y, $app->band()); $b = Engine::yearSummary($after, $y, $app->band()); $h .= '<tr><td>' . Engine::taxYearLabel($y) . (in_array($y, $app->reportedYears(), true) ? ' <span class="warnmark">!</span>already reported' : '') . '</td><td class="n">' . gbp($a['income']) . '</td><td class="n"><b>' . gbp($b['income']) . '</b></td><td class="n">' . gbp($a['net']) . '</td><td class="n">' . gbp($b['net']) . '</td></tr>'; }
+        foreach ($sum as $k => [$c, $q]) $h .= '<dt>' . Staking::KINDS[$k] . ' × ' . $c . '</dt><dd>' . pqty($q) . ' ETH</dd>';
+        $h .= '<dt class="t">ETH you hold, now ' . pqty(round($was, 6)) . '</dt><dd class="t">' . pqty(round($now, 6)) . '</dd></dl><div class="tw"><table><thead><tr><th>Tax year</th><th class="n">Reward income now</th><th class="n">After</th><th class="n">Net gain now</th><th class="n">After</th></tr></thead><tbody>';
+        foreach (range(min(array_keys($years)), Engine::taxYear(App::today())) as $y) { $a = Engine::yearSummary($app->r, $y, $app->band()); $b = Engine::yearSummary($after, $y, $app->band()); $h .= '<tr><td>' . Engine::taxYearLabel($y) . (in_array($y, $app->reportedYears(), true) ? ' <span class="warnmark">!</span>already reported' : '') . '</td><td class="n">' . pgbp($a['income']) . '</td><td class="n"><b>' . pgbp($b['income']) . '</b></td><td class="n">' . pgbp($a['net']) . '</td><td class="n">' . pgbp($b['net']) . '</td></tr>'; }
         $h .= '</tbody></table></div>' . ($gaps > 0 ? '<p class="small"><span class="warnmark">!</span>' . plural($gaps, 'payment has', 'payments have') . ' no price yet and ' . ($gaps === 1 ? 'counts' : 'count') . ' as £0 here. <button class="link" data-sync="history">Look up</button></p>' : '') . '<details' . (count($new) <= 30 ? ' open' : '') . '><summary>Every payment</summary><div class="tw" style="margin-top:10px"><table><thead><tr><th>Date</th><th>What</th><th class="n">Income</th><th class="n">Value that day</th><th></th></tr></thead><tbody>';
-        foreach ($new as $k => $x) { $v = Engine::valueOf($txs[$k], [$app, 'priceOn']); $h .= '<tr><td class="nw">' . dmy($day($x)) . '</td><td>' . Staking::KINDS[$x['kind']] . ($x['kind'] === 'w' ? ' ' . e($x['validator']) : '') . '</td><td class="n">' . qty((float)$x['income']) . ' ETH</td><td class="n">' . ($v === null ? 'No price' : gbp($v)) . '</td><td class="n small">' . $link($x) . '</td></tr>'; }
+        foreach ($new as $k => $x) { $v = Engine::valueOf($txs[$k], [$app, 'priceOn']); $h .= '<tr><td class="nw">' . dmy($day($x)) . '</td><td>' . Staking::KINDS[$x['kind']] . ($x['kind'] === 'w' ? ' ' . e($x['validator']) : '') . '</td><td class="n">' . pqty((float)$x['income']) . ' ETH</td><td class="n">' . ($v === null ? 'No price' : pgbp($v)) . '</td><td class="n small">' . $link($x) . '</td></tr>'; }
         $h .= '</tbody></table></div></details></div><form method="post" action="index.php" class="actions">' . csrf() . $slot . $ids . '<input type="hidden" name="do" value="stake-accept"><button class="btn primary">Add ' . plural(count($new), 'payment', 'payments') . '</button></form></section>';
     }
     $h .= '<section class="card"><div class="card-head"><h2>' . ($many ? $s->name() : 'Staking wallet') . '</h2>' . ($s->ready() ? act('stake-sync', 'Sync now', $new || $ask ? 'btn' : 'btn primary', ['w' => (string)$s->slot()]) : '') . '</div><div class="stack">';
@@ -438,7 +449,7 @@ function view_activity(App $app): string
 {
     if ($app->demo) return '<section class="card"><h2>New transactions</h2><p class="muted">Switch to your own data to use this.</p></section>';
     $a = $app->activity(); $w = $a->watched(); $s = $a->state(); $h = ''; $ask = $a->items('ask');
-    $list = function (array $m, string $sign) { $o = []; foreach ($m as $c => $q) $o[] = $sign . amount($q, (string)$c); return implode(', ', $o); };
+    $list = function (array $m, string $sign) { $o = []; foreach ($m as $c => $q) $o[] = $sign . pamount($q, (string)$c); return implode(', ', $o); };
     $what = function (array $x) use ($a, $list) { $s = $a->sums($x); return implode(', ', array_filter([$list($s['in'], '+'), $list($s['out'], '−'), $s['in'] || $s['out'] ? '' : $list($s['inside'], '')])) ?: 'No coins moved'; };
     $day = function (array $x) { return Engine::ukDay(gmdate('Y-m-d\TH:i:s\Z', $x['at'])); };
     $link = function (array $x) { return '<a href="https://etherscan.io/tx/' . e($x['hash']) . '" target="_blank" rel="noopener noreferrer">Etherscan</a>'; };
@@ -451,11 +462,11 @@ function view_activity(App $app): string
     }
     foreach ($ask as $x) {
         $m = $a->sums($x); $d = $day($x); $c = $a->choices($x); $p = $app->priceOn('ETH', $d); $i = isset($c['withdraw']) ? $a->interest($x) : null;
-        $h .= '<section class="card"><div class="card-head"><h2>' . $what($x) . '</h2><span class="small muted">' . dmy($d) . ' · ' . $link($x) . '</span></div><div class="stack" style="grid-template-columns:minmax(0,1fr)"><p>' . e((string)$x['why']) . '</p>'
-            . ($m['fee'] > 0 ? '<p class="small muted">Network fee: ' . qty($m['fee']) . ' ETH' . ($p === null ? '' : ' (' . ($m['fee'] * $p < 0.01 ? 'under 1p' : gbp($m['fee'] * $p)) . ')') . '. It\'s recorded with your answer.</p>' : '')
+        $h .= '<section class="card"><div class="card-head"><h2>' . $what($x) . '</h2><span class="small muted">' . dmy($d) . ' · ' . $link($x) . '</span></div><div class="stack" style="grid-template-columns:minmax(0,1fr)"><p>' . hush((string)$x['why']) . '</p>'
+            . ($m['fee'] > 0 ? '<p class="small muted">Network fee: ' . pqty($m['fee']) . ' ETH' . ($p === null ? '' : ' (' . ($m['fee'] * $p < 0.01 ? 'under 1p' : pgbp($m['fee'] * $p)) . ')') . '. It\'s recorded with your answer.</p>' : '')
             . (isset($c['deposit']) && in_array($x['suggest'], [null, 'deposit'], true) && array_diff(array_keys($m['out']), Engine::POUND_COINS) ? '<p class="small muted"><span class="warnmark">!</span>HMRC can treat paying a coin into DeFi as selling it. This records it as still yours, so check with an accountant if the coin has gained a lot.</p>' : '')
             . '<form method="post" action="index.php" class="row">' . csrf() . '<input type="hidden" name="do" value="act-answer"><input type="hidden" name="hash" value="' . e($x['hash']) . '">' . select('answer', ($x['suggest'] === null ? ['' => 'What was it?'] : []) + $c, $x['suggest'] ?? '', 'aria-label="What was it?" style="max-width:100%" required')
-            . (isset($c['withdraw']) ? '<label class="row small">Interest in it, if taken out of DeFi<input name="interest" inputmode="decimal" autocomplete="off" style="width:130px" value="' . ($i === null ? '' : e(rtrim(rtrim(sprintf('%.8F', $i), '0'), '.'))) . '"></label>' : '') . '<button class="btn primary">Save</button>' . ($x['suggest'] === null ? '' : '<span class="small muted">Suggested: ' . e(Activity::ANSWERS[$x['suggest']]) . '</span>') . '</form></div></section>';
+            . (isset($c['withdraw']) ? '<label class="row small">Interest in it, if taken out of DeFi<input class="pvi" name="interest" inputmode="decimal" autocomplete="off" style="width:130px" value="' . ($i === null ? '' : e(rtrim(rtrim(sprintf('%.8F', $i), '0'), '.'))) . '"></label>' : '') . '<button class="btn primary">Save</button>' . ($x['suggest'] === null ? '' : '<span class="small muted">Suggested: ' . e(Activity::ANSWERS[$x['suggest']]) . '</span>') . '</form></div></section>';
     }
     $h .= '<section class="card"><div class="card-head"><h2>Wallets to watch</h2></div><div class="stack"><p class="muted">New coins in and out of these Ethereum wallets are turned into questions. Nothing is added to your list until you answer.</p>';
     if ($w) {
@@ -473,7 +484,7 @@ function view_activity(App $app): string
     }
     if ($done = array_filter($a->items('done'), function ($x) { return $x['answer'] !== 'skip'; })) {
         $h .= '<section class="card"><details><summary>' . plural(count($done), 'answer', 'answers') . ' so far</summary><div class="tw" style="margin-top:10px"><table><tbody>';
-        foreach (array_slice($done, 0, 200) as $x) $h .= '<tr><td class="nw">' . dmy($day($x)) . '</td><td>' . $what($x) . '<div class="small muted">' . e(Activity::ANSWERS[$x['answer']] ?? (string)$x['why']) . '</div></td><td class="n small">' . $link($x) . ' · ' . act('act-again', 'Change', 'link', ['hash' => $x['hash']], 'data-confirm="Click again to take it back"') . '</td></tr>';
+        foreach (array_slice($done, 0, 200) as $x) $h .= '<tr><td class="nw">' . dmy($day($x)) . '</td><td>' . $what($x) . '<div class="small muted">' . hush(Activity::ANSWERS[$x['answer']] ?? (string)$x['why']) . '</div></td><td class="n small">' . $link($x) . ' · ' . act('act-again', 'Change', 'link', ['hash' => $x['hash']], 'data-confirm="Click again to take it back"') . '</td></tr>';
         $h .= '</tbody></table></div></details></section>';
     }
     return $h;

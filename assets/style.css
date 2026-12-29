@@ -126,8 +126,8 @@ header h1 img{width:32px;height:32px;flex:none}
 .ticker b{font-weight:600}
 .ticker .ch{font-size:13px;color:var(--ink2)}
 .ticker .old b{color:var(--ink2);font-weight:500}
-/* One line from 1576px, where all three coins fit in every currency. If a long progress message leaves too little room, a whole coin drops out for a moment rather than half a price. */
-@media(min-width:1576px){header{flex-wrap:nowrap}nav,.tools{flex:none}.ticker{flex-basis:0;min-width:0}.coins{flex-wrap:wrap;height:24px;overflow:hidden}}
+/* One line from 1600px, where all three coins fit in every currency. If a long progress message leaves too little room, a whole coin drops out for a moment rather than half a price. */
+@media(min-width:1600px){header{flex-wrap:nowrap}nav,.tools{flex:none}.ticker{flex-basis:0;min-width:0}.coins{flex-wrap:wrap;height:24px;overflow:hidden}}
 .ticker[data-ccy=gbp] :is(.usd,.pln),.ticker[data-ccy=usd] :is(.gbp,.pln),.ticker[data-ccy=pln] :is(.gbp,.usd){display:none}
 .ccy{display:flex;flex:none;border:1px solid var(--line);border-radius:7px;overflow:hidden}
 .ccy button{background:none;border:0;padding:0 9px;height:22px;line-height:22px;font-size:13px;color:var(--ink2);cursor:pointer}
@@ -135,9 +135,9 @@ header h1 img{width:32px;height:32px;flex:none}
 .ccy button:not(:disabled):hover{color:var(--ink)}
 .ccy button[aria-pressed=true]{background:var(--line);color:var(--ink);font-weight:600}
 .ccy button:focus-visible{outline-offset:-2px}
-@media(min-width:1576px) and (max-width:1799px){header{gap:16px}nav a{padding:7px 10px}.ticker{gap:14px;padding-left:4px;font-size:14px}.coins{column-gap:14px}.coins>div{gap:6px}.ticker .coin{width:18px;height:18px}.ticker .ch{font-size:12.5px}}
-@media(min-width:1576px) and (max-width:1629px){header{gap:12px}nav{gap:2px}nav a{padding:7px 8px}}
-@media(max-width:1575px){.ticker{order:4;flex-basis:100%;padding-left:0}}
+@media(min-width:1600px) and (max-width:1799px){header{gap:16px}nav a{padding:7px 10px}.ticker{gap:14px;padding-left:4px;font-size:14px}.coins{column-gap:14px}.coins>div{gap:6px}.ticker .coin{width:18px;height:18px}.ticker .ch{font-size:12.5px}}
+@media(min-width:1600px) and (max-width:1629px){header{gap:12px}nav{gap:2px}nav a{padding:7px 8px}}
+@media(max-width:1599px){.ticker{order:4;flex-basis:100%;padding-left:0}}
 @media(max-width:780px){.ticker{justify-content:space-between;gap:10px}.coins{flex:1;justify-content:space-between;gap:10px}.coins>div{display:grid;grid-template-columns:auto auto;gap:0 6px;justify-content:start}.ticker .coin{display:none}.ticker b{grid-row:2;grid-column:1/-1}.ticker .ch{font-size:12px}}
 @media(max-width:374px){.coins b{font-size:13.5px}}
 /* Import Crypto.com and Coinbase CSV: the file input fills the button, unseen */
@@ -151,3 +151,23 @@ header h1 img{width:32px;height:32px;flex:none}
 .report h2,.report p{margin:0}
 .report.check{border-left:4px solid var(--warn)}
 .report.check h2{color:var(--warn)}
+/* Private mode: figures in .pv become dots. In tables and tiles they keep their space, so nothing moves. */
+[data-private] .pv{position:relative;color:var(--ink2)!important}
+[data-private] .pv>span{display:none}
+[data-private] .pv::after{content:"••••";content:"••••" / "hidden";letter-spacing:.06em}
+[data-private] :is(td,dd,.v,.keep) .pv>span{display:inline;visibility:hidden}
+[data-private] :is(td,dd,.v,.keep) .pv::after{position:absolute;left:0;top:50%;transform:translateY(-50%);line-height:1;white-space:nowrap}
+[data-private] td:not(.n) .pv::after{left:0;right:0;text-align:center}
+[data-private] :is(.n,dd) .pv::after{left:auto;right:0}
+[data-private] .pvi:not(:focus):not(:placeholder-shown){-webkit-text-security:disc}
+.eye{position:relative;display:grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;color:var(--ink2);cursor:pointer}
+.eye:hover{color:var(--ink);background:var(--raised)}
+.eye::before{content:"";position:absolute;inset:-6px}
+.eye .shut,[data-private] .eye .open{display:none}
+[data-private] .eye .shut{display:block}
+[data-private] .eye{color:var(--accent-ink)}
+.kpis .l form{vertical-align:middle;margin:-7px 0 -5px 8px}
+.tools form:has(.eye){margin:0 -6px}
+@media(min-width:1600px) and (max-width:1629px){header{gap:10px}}
+@media(max-width:400px){header{column-gap:8px}.tools{gap:4px}.tools .eye{width:28px}}
+@media(max-width:374px){header h1{font-size:14px;gap:6px}}
